@@ -114,25 +114,37 @@ levanta un proxy de cabeceras y un Jellyfin falsos: `README.md`, "Probar en loca
 
 ## CI
 
-Un solo workflow, `.github/workflows/image.yml`, en cada push a `develop` y `main` (no en
-los PR):
+Dos workflows, con el mismo gate del lock como primer paso:
 
-1. `checks`: `uv sync --frozen`, `mypy`, `pytest -q` y `pip-audit`.
-2. `demo`: arranca el modo demo, exige los cuatro chequeos de `/healthz` en verde, que el
-   panel responda a través del proxy de cabeceras y que el manifiesto sea igual al
-   esperado (`deploy/demo/manifest.expected.json`).
-3. `build`: construye la imagen, la escanea con Trivy (bloquea con HIGH o CRITICAL que
-   tengan arreglo) y la publica en `ghcr.io` con la etiqueta `staging` (`develop`) o
-   `latest` (`main`). La etapa final (`runtime`) aplica las actualizaciones de seguridad
-   de Debian y no sale de la caché (`no-cache-filters: runtime`), porque la base de
-   Docker tarda días en recogerlas; la etapa `build` sí sale de caché.
+- `.github/workflows/pr.yml` (`Checks del PR`), en cada PR a `develop` y `main`: el gate
+  del lock, `pip-audit --strict` sobre `uv export` antes de instalar nada, y después
+  `uv sync --frozen`, `mypy` y `pytest -q`. Es el check obligatorio del ruleset de
+  `develop`.
+- `.github/workflows/image.yml`, en cada push a `develop` y `main`:
+  1. `checks`: el gate del lock, `uv sync --frozen`, `mypy`, `pytest -q` y `pip-audit`.
+  2. `demo`: arranca el modo demo, exige los cuatro chequeos de `/healthz` en verde, que el
+     panel responda a través del proxy de cabeceras y que el manifiesto sea igual al
+     esperado (`deploy/demo/manifest.expected.json`).
+  3. `build`, detrás de `checks` y `demo`: construye la imagen, la escanea con Trivy
+     (bloquea con HIGH o CRITICAL que tengan arreglo) y la publica en `ghcr.io` con la
+     etiqueta `staging` (`develop`) o `latest` (`main`). La etapa final (`runtime`) aplica
+     las actualizaciones de seguridad de Debian y no sale de la caché
+     (`no-cache-filters: runtime`), porque la base de Docker tarda días en recogerlas; la
+     etapa `build` sí sale de caché.
+
+El gate del lock (paso "Fuentes del lockfile") exige que cada paquete de `uv.lock` venga del
+índice de PyPI y que cada fichero (sdist y ruedas) sea uno de los que PyPI publica para el
+nombre y la versión de su entrada, con ese hash. Lo consulta en
+`https://pypi.org/pypi/<nombre>/<versión>/json`. Cada fichero solo puede llevar `url`,
+`hash`, `size` y `upload-time`. Hace falta porque pip-audit audita el nombre y la versión de
+la entrada, mientras que uv instala el fichero de la URL sin comparar su nombre con el de la
+entrada. Si PyPI no responde, el paso falla y hay que relanzarlo. Va inline en los dos
+workflows, con el bloque idéntico, para que un PR no pueda cambiarlo sin pasar por el dueño
+de `.github/` (`.github/CODEOWNERS`). Va también en `image.yml` porque a `develop` y `main`
+puede llegar un árbol que no pasó el check del PR (el check de `develop` no es estricto y
+`main` no lo exige), y así `build` no publica sin él.
 
 ## Despliegue
 
 Fuera de este documento: [`deploy/README.md`](../deploy/README.md). En el repo solo hay
 plantillas con valores de documentación (`deploy/README.md:3-6`).
-
-## Observado
-
-- La CI solo corre en push a `develop` y `main` (`.github/workflows/image.yml:3-7`): un
-  PR no pasa mypy ni pytest hasta que se mergea.
