@@ -99,8 +99,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         scan = await get_state(conn, "last_scan")
         manifest = await get_state(conn, "manifest_status")
         comparison = await get_state(conn, "manifest_comparison")
+        inbox = await uploads.inbox_listing(settings_of(request))
         return render(request, user, "home.html",
-                      counts=counts, active_links=active_links, pending=pending,
+                      inbox_waiting=len(inbox["waiting"]), counts=counts, active_links=active_links, pending=pending,
                       health_ok=ok, health=health,
                       media_problem=media_problem(settings_of(request), roots),
                       scan=json.loads(scan) if scan else None,

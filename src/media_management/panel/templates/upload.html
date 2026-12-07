@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Subir buceo{% endblock %}
+{% block head %}
+<meta name="csrf-token" content="{{ csrf }}">
+<script src="/static/sha256.js" defer></script>
+<script src="/static/upload.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Subir buceo</h1></div>
+
+{% if problem %}
+<div class="banner bad" id="upload-unavailable"><strong>La subida no está disponible:</strong> {{ problem }}.</div>
+{% else %}
+<noscript><div class="banner warn">Esta página necesita JavaScript para subir.</div></noscript>
+<section class="panel js-only" id="upload" aria-labelledby="upload-title">
+  <h2 id="upload-title">Elegir clips</h2>
+  <p class="hint">Clips de la cámara (<code>DJI_…_D.MP4</code> o <code>.JPG</code>). Antes de subir nada se comprueba cuáles ya están, y tienen que quedar {{ min_free_gb }} GB libres.</p>
+  <input type="file" id="upload-files" multiple accept=".MP4,.JPG,.mp4,.jpg">
+  <div class="banner bad" id="upload-session" role="alert" hidden>La sesión ha caducado: recarga la página, vuelve a entrar y elige los mismos ficheros para seguir.</div>
+  <div class="banner bad" id="upload-error" role="alert" hidden></div>
+  <div class="banner warn" id="upload-wakelock" hidden>Deja la pantalla encendida mientras sube.</div>
+  <p id="upload-status" role="status" aria-live="polite"></p>
+  <div class="table-wrap" id="upload-table-wrap" hidden>
+    <table class="upload-table">
+      <thead><tr><th>Fichero</th><th class="num">Tamaño</th><th>Estado</th></tr></thead>
+      <tbody id="upload-rows"></tbody>
+    </table>
+  </div>
+  <p id="upload-space" class="muted"></p>
+  <div class="upload-total" id="upload-total" hidden>
+    <span>Total</span> <progress id="upload-total-bar" max="1" value="0"></progress> <span id="upload-total-text"></span>
+  </div>
+  <button type="button" class="primary" id="upload-start" disabled>Subir</button>
+  <div class="banner warn" id="upload-done" role="status" hidden>No borres la SD hasta pasar <code>sync-buceo.sh</code> en el portátil.</div>
+</section>
+{% endif %}
+
+<section class="panel upload-lists" id="upload-inbox" aria-labelledby="inbox-title">
+  <h2 id="inbox-title">Lo que espera en la entrada</h2>
+  <h3>Esperando a pasar a <code>buceo/</code></h3>
+  <ul data-list="waiting">{% for f in inbox.waiting %}<li>{{ f.name }}</li>{% else %}<li class="muted">Nada esperando</li>{% endfor %}</ul>
+  <h3>Comprobándose</h3>
+  <ul data-list="processing">{% for f in inbox.processing %}<li>{{ f.name }}</li>{% else %}<li class="muted">Nada esperando</li>{% endfor %}</ul>
+  <h3>Rechazados</h3>
+  <ul data-list="rejected">{% for f in inbox.rejected %}<li>{{ f.name }}: <span class="muted">{{ f.reason }}</span></li>{% else %}<li class="muted">Nada esperando</li>{% endfor %}</ul>
+  <p class="hint">Un rechazado se queda en la entrada con su motivo hasta que alguien lo borre a mano.</p>
+</section>
+{% endblock %}
