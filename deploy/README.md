@@ -55,7 +55,8 @@ quién se fía.
 - Salidas: al `8096` de Jellyfin (miniaturas y `healthz`) y a ntfy (URL interna).
 
 > **Solo el panel monta la biblioteca con escritura** (lo necesita para mover a la
-> papelera y renombrar); worker, API, público y nginx la montan en solo lectura. Las
+> papelera, renombrar y la subida de buceo, que escribe en `entrada-buceo/` y
+> `.subidas/`); worker, API, público y nginx la montan en solo lectura. Las
 > primitivas de la app nunca borran ni sobrescriben, pero eso protege frente a fallos
 > de lógica, no frente a ejecución de código en el proceso del panel: con escritura
 > en el volumen, un proceso comprometido puede borrar directamente. El panel solo es
@@ -207,6 +208,46 @@ en `ConditionPathExists`); sin él la unidad falla a propósito. Con el disco ci
 montar, el servicio se salta limpio. Borra `.trash/<raíz>/<AAAA-MM-DD>/` con más de 30
 días, nunca sigue symlinks y se niega si `TRASH_DIR` no termina en `/.trash` o no
 existe. Probar primero con `-n`. La app solo mueve ficheros: nunca borra.
+
+### Subida de buceo (host)
+
+El panel sube clips de la cámara a la base de media; el script del host de CIE-1704 los
+comprueba y los pasa a `buceo/`. Las tres carpetas son fijas (no se configuran) y las
+crea el host, no la app: sin `entrada-buceo/` o sin `.subidas/`, la página `/subir` dice
+que la subida no está disponible y no crea nada.
+
+| Carpeta (bajo `MEDIA_DIR`) | Dueño en el host | Modo | Quién escribe |
+|---|---|---|---|
+| `entrada-buceo/` | `102700:100105` (la app) | `2750` | el panel; el host aparta y devuelve rechazados |
+| `.subidas/` | `102700:100105` (la app) | `2750` | solo el panel |
+| `.entrada-proceso/` | root, grupo `100105` | `0750` | solo el host; el panel lee los nombres |
+
+`2750` y no `2770`: el grupo 105 es también el de `jellyfin` en el 109, publicado en
+internet, y no necesita escribir en la entrada. Ninguna de las tres puede solaparse con
+una raíz de `roots.toml`: la app no arranca si lo hace.
+
+Contrato con el host:
+
+1. Al terminar una subida verificada, el panel hace `rename` sin pisar de
+   `.subidas/<id>.part` a `entrada-buceo/<NOMBRE>` y después del marcador
+   `.subidas/<id>.sha256` a `entrada-buceo/<NOMBRE>.sha256`. El marcador tiene
+   exactamente `<sha256 en minúsculas>  <NOMBRE>\n`, formato de `sha256sum`.
+2. El host solo mira `<NOMBRE>` que casan `^DJI_\d{14}_\d{4}_D\.(MP4|JPG)$` y ya tienen
+   su `.sha256`; los aparta a `.entrada-proceso/`, recalcula el hash, pasa `ffprobe` y
+   los mueve a `buceo/` sin pisar, y borra el marcador.
+3. Si choca, el hash no coincide o `ffprobe` no lo acepta, el fichero vuelve a
+   `entrada-buceo/` con `<NOMBRE>.rechazado` (una línea con el motivo). El panel lo
+   enseña en "Rechazados"; se borra a mano.
+
+Los ficheros a medias de `.subidas/` los borra el propio panel al fallar una subida o
+tras `UPLOAD_ABANDON_DAYS` días sin trozos nuevos (7 por defecto). El mínimo libre en la
+base de media es `UPLOAD_MIN_FREE_GB` (200 por defecto). Las dos variables tienen valor
+por defecto en `compose.yaml`: el `.env` solo las lleva para cambiarlas.
+
+Trozos de hasta 16 MiB por petición: el cliente los ajusta para que tarden unos 15 s,
+pero en una red muy lenta el `readTimeout` del entrypoint de Traefik (60 s por defecto en
+Traefik v3, sin comprobar en este despliegue) puede cortar alguno; el cliente reintenta
+con un trozo más pequeño.
 
 ### ZIP de los enlaces
 
@@ -402,6 +443,10 @@ la forma más barata de aprobar es mirar el fichero equivocado o romper el servi
   de Jellyfin falla; una solicitud de acceso sí llega a ntfy.
 - Abrir el enlace en WhatsApp o Telegram (previsualización) no genera ningún ticket en
   la ficha del enlace.
+- **Subida de buceo.** Con las carpetas creadas, `/subir` enseña el selector; subir un
+  clip corto deja `entrada-buceo/<NOMBRE>` y su `.sha256`, y `sha256sum -c` dentro de
+  `entrada-buceo/` da OK. Pareja: con `.subidas/` renombrada, la página dice que no está
+  disponible y no aparece ninguna carpeta nueva; al devolverla, vuelve el selector.
 
 ## Staging (modo demo)
 

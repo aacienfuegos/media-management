@@ -12,6 +12,9 @@ enlaces de descarga, pensado para un homelab.
   de quién descarga qué y desde dónde.
 - **Papelera** que solo mueve ficheros (el vaciado lo hace el host) y renombrado donde
   la raíz lo permite.
+- **Subida de buceo** desde el navegador del móvil: clips de la cámara por trozos,
+  reanudable, con el SHA-256 comprobado al terminar. Lo subido queda en una carpeta de
+  entrada que el host comprueba y pasa a `buceo/`.
 
 La interfaz y la documentación están en español.
 
@@ -50,9 +53,16 @@ solo lectura (por URI y por montaje) y solo escribe en `public.db`.
   valida con `realpath` contra la raíz.
 - **La app mueve, nunca desenlaza.** Borrar es un `rename` sin sobrescritura a una
   papelera fuera de las raíces; el host la vacía. En las raíces marcadas como
-  `requires_second_copy`, no se borra nada que no conste en una segunda copia. La única
-  excepción son los ZIP de los enlaces, datos derivados que el worker borra solo dentro
-  de su directorio.
+  `requires_second_copy`, no se borra nada que no conste en una segunda copia. Las
+  únicas excepciones son los ZIP de los enlaces, datos derivados que el worker borra solo
+  dentro de su directorio, y los ficheros a medias propios de la subida en `.subidas/`,
+  que el panel borra por id al fallar o abandonarse.
+- **La subida escribe solo en la entrada.** El panel recibe los trozos en
+  `.subidas/<id>.part` (id del servidor) y, con el tamaño y el SHA-256 releídos, pasa el
+  fichero a `entrada-buceo/<nombre>` y su `.sha256` al lado sin pisar nada. Solo acepta
+  nombres de la cámara (`DJI_<14 dígitos>_<4 dígitos>_D.MP4|JPG`), rechaza lo que ya está
+  en la biblioteca o en la entrada, y deja siempre libre `MM_UPLOAD_MIN_FREE_GB`. Las
+  peticiones de la subida exigen `Sec-Fetch-Site`, `Origin` y el token CSRF en cabecera.
 - **El endpoint de streaming de Jellyfin no pide autenticación**: hacia internet no sale
   nunca un ID ni una URL de Jellyfin. Las miniaturas se copian al crear el enlace, sin
   metadatos.
@@ -109,6 +119,13 @@ Para arrancar un proceso: `uv run media-management serve panel|api|public` o
 `uv run media-management worker`, con la configuración en variables `MM_*` (ver
 `.env.example` y `src/media_management/settings.py`). Las raíces se declaran en un
 TOML (`deploy/roots.example.toml`).
+
+La subida de buceo usa dos variables del panel: `MM_UPLOAD_MIN_FREE_GB` (GB que tienen
+que quedar libres en la base de media, 200 por defecto) y `MM_UPLOAD_ABANDON_DAYS` (días
+sin trozos nuevos tras los que se borra una subida a medias, 7 por defecto). En
+`compose.yaml` se interpolan desde `UPLOAD_MIN_FREE_GB` y `UPLOAD_ABANDON_DAYS`.
+`tests/test_upload_js.py` necesita `node` para probar el SHA-256 del navegador: en local
+se salta sin él y en la CI falla.
 
 ## Despliegue
 

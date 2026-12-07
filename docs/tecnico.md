@@ -27,7 +27,7 @@ Un solo paquete con cuatro puntos de entrada (`src/cli.py:7-11`, `src/cli.py:43-
 
 | Proceso | Puerto por defecto | Qué hace | Monta | Fuente |
 |---|---|---|---|---|
-| `panel` | 8002 | Administración, plantillas Jinja | `panel/` | `src/panel/app.py:23-111` |
+| `panel` | 8002 | Administración, plantillas Jinja; subida de buceo y su limpieza periódica | `panel/`, `uploads.py` | `src/panel/app.py` |
 | `api` | 8003 | `/api/v1`, solo lectura con token | `api/` | `src/api/app.py:16-37` |
 | `public` | 8001 | Página del enlace, tickets, solicitudes | `public/` | `src/public/app.py:55-90` |
 | `worker` | (no escucha) | Escaneo, manifiesto, miniaturas, papelera, ZIP | `worker.py`, `zips.py` | `src/worker.py:152-169` |
@@ -70,6 +70,25 @@ Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a 
   raíz (`src/roots.py:61-62`). La excepción son los ZIP, que el worker borra solo dentro
   de `MM_ZIPS_DIR` y solo con nombres suyos (`src/zips.py:14-15`, `src/zips.py:42`), y que
   no se generan ni se borran sin el marcador `.zips-root` (`src/zips.py:129-132`).
+- **La subida de buceo solo escribe en dos carpetas fijas.** El panel escribe en
+  `entrada-buceo/` y `.subidas/`, bajo la base de media, y solo lee `.entrada-proceso/`;
+  son fijas porque son el contrato con el script del host que mueve lo subido a `buceo/`
+  (CIE-1704), y ninguna puede solaparse con una raíz (`src/settings.py`,
+  `src/roots.py`). Solo el panel tiene rutas de subida; ni la API ni el público
+  (`tests/test_upload.py`). El fichero a medias se llama por un id del servidor
+  (`.subidas/<id>.part`), se abre con `O_NOFOLLOW` y el nombre del cliente solo se usa,
+  validado con `fullmatch`, para componer `entrada-buceo/<nombre>` y su `.sha256`. Trozos
+  de 1 a 16 MiB; los JSON, de 256 KiB como mucho, contados según llegan
+  (`src/panel/upload_routes.py`). El paso a la entrada es `rename_noreplace`, nunca un
+  `rename` que pise (`src/uploads.py`).
+- **La segunda excepción al borrado: los ficheros a medias propios.** Al fallar o
+  abandonarse una subida, el panel borra `.subidas/<id>.part` y `.subidas/<id>.sha256`,
+  solo por id de la tabla `uploads` y con `dir_fd`, sin recorrer la carpeta
+  (`src/uploads.py`, `_discard`; `tests/test_uploads_logic.py` comprueba sobre el AST que
+  no hay otro borrado). La limpieza de abandonadas (sin trozos en
+  `MM_UPLOAD_ABANDON_DAYS`, 7 por defecto) corre en el panel al arrancar y cada hora,
+  bajo el mismo lock que los trozos; el worker no puede porque monta la biblioteca en
+  solo lectura.
 - **Sin centinela no se toca nada.** Si falta `.media-root` en la base de media, el worker
   no escanea y el panel no mueve ni renombra (`src/roots.py:119-130`,
   `src/panel/trash_routes.py:25-28`).
@@ -114,8 +133,12 @@ levanta un proxy de cabeceras y un Jellyfin falsos: `README.md`, "Probar en loca
 
 ## CI
 
-Un solo workflow, `.github/workflows/image.yml`, en cada push a `develop` y `main` (no en
-los PR):
+En cada PR a `develop` o `main`, `.github/workflows/pr.yml` (check obligatorio "Checks del
+PR"): fuentes del lockfile, `pip-audit` antes de instalar, `mypy` y `pytest -q` (con `-rs`
+desde `pyproject.toml`, para que la salida liste los tests saltados). Entre los tests,
+`tests/test_upload_js.py` prueba `sha256.js` con `node` y falla en la CI si no lo hay.
+
+Después, `.github/workflows/image.yml`, en cada push a `develop` y `main`:
 
 1. `checks`: `uv sync --frozen`, `mypy`, `pytest -q` y `pip-audit`.
 2. `demo`: arranca el modo demo, exige los cuatro chequeos de `/healthz` en verde, que el
@@ -134,5 +157,5 @@ plantillas con valores de documentación (`deploy/README.md:3-6`).
 
 ## Observado
 
-- La CI solo corre en push a `develop` y `main` (`.github/workflows/image.yml:3-7`): un
-  PR no pasa mypy ni pytest hasta que se mergea.
+- Ya no es cierto que un PR no pase mypy ni pytest hasta que se mergea: lo hace
+  `.github/workflows/pr.yml` (ver "CI").
