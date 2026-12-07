@@ -24,6 +24,43 @@ jobs:
       - name: Instalar uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
+      # Copia idéntica del paso de pr.yml (allí, el porqué): aquí para antes de uv sync lo que
+      # llega a develop o main sin pasar por ese check, y build no publica imagen sin él.
+      - name: Fuentes del lockfile
+        run: |
+          python3 -I - <<'EOF'
+          import json, sys, tomllib
+          from urllib.parse import quote
+          from urllib.request import urlopen
+          lock = tomllib.load(open("uv.lock", "rb"))
+          pypi = "https://files.pythonhosted.org/packages/"
+          claves = {"url", "hash", "size", "upload-time"}
+          malos = []
+          for p in lock["package"]:
+              src = p.get("source", {})
+              if src in ({"editable": "."}, {"virtual": "."}):
+                  continue
+              publicados = None
+              if src != {"registry": "https://pypi.org/simple"}:
+                  malos.append(f'{p["name"]}: source {src}')
+              else:
+                  api = f'https://pypi.org/pypi/{quote(p["name"], safe="")}/{quote(p["version"], safe="")}/json'
+                  d = json.load(urlopen(api, timeout=30))
+                  publicados = {(u["url"], "sha256:" + u["digests"]["sha256"]) for u in d["urls"]}
+              for a in [p.get("sdist", {})] + p.get("wheels", []):
+                  if not a:
+                      continue
+                  if set(a) - claves:
+                      malos.append(f'{p["name"]}: claves de más {sorted(set(a) - claves)} en {a.get("url")}')
+                  if not a.get("url", "").startswith(pypi):
+                      malos.append(f'{p["name"]}: {a.get("url")}')
+                  elif publicados is not None and (a["url"], a.get("hash")) not in publicados:
+                      malos.append(f'{p["name"]} {p["version"]}: {a["url"]} no es de PyPI para esta versión o su hash no cuadra')
+          for m in malos:
+              print(m)
+          sys.exit(1 if malos else 0)
+          EOF
+
       - name: ffmpeg para los vídeos sintéticos de los tests
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
 
