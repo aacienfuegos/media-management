@@ -1,6 +1,7 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -9,10 +10,12 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from media_management import uploads
 from media_management.db import get_state, init_main, init_public, now_iso, set_state
 from media_management.health import health_detail
 from media_management.logs import audit
-from media_management.panel import admin_routes, catalog_routes, links_routes, requests_routes, trash_routes
+from media_management.panel import (
+    admin_routes, catalog_routes, links_routes, requests_routes, trash_routes, upload_routes)
 from media_management.panel.deps import (
     CsrfUser, MainDb, PublicDb, User, client_ip, identity, render, roots_of, settings_of)
 from media_management.roots import load_roots, media_problem
@@ -28,7 +31,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await init_main(settings)
         await init_public(settings)
+        # La limpieza de subidas abandonadas vive aquí y no en el worker porque el
+        # worker monta la biblioteca en solo lectura. La primera pasada, antes de servir:
+        # así, al parar, la tarea siempre está en su espera y no a medias con la BD.
+        await uploads.purge_once(settings, app.state.roots)
+        purge = asyncio.create_task(uploads.purge_loop(settings, app.state.roots))
         yield
+        purge.cancel()
+        with suppress(asyncio.CancelledError):
+            await purge
 
     app = FastAPI(title="media-management panel", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -108,4 +119,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(links_routes.router)
     app.include_router(requests_routes.router)
     app.include_router(trash_routes.router)
+    app.include_router(upload_routes.router)
     return app

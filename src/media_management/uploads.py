@@ -423,14 +423,18 @@ async def purge_abandoned(conn: aiosqlite.Connection, settings: Settings, roots:
     return purged
 
 
+async def purge_once(settings: Settings, roots: dict[str, Root]) -> None:
+    try:
+        async with connect(settings.main_db) as conn:
+            await purge_abandoned(conn, settings, roots)
+    except Exception:
+        log.exception("fallo en la limpieza de subidas abandonadas")
+
+
 async def purge_loop(settings: Settings, roots: dict[str, Root]) -> None:
     while True:
-        try:
-            async with connect(settings.main_db) as conn:
-                await purge_abandoned(conn, settings, roots)
-        except Exception:
-            log.exception("fallo en la limpieza de subidas abandonadas")
         await asyncio.sleep(PURGE_EVERY_S)
+        await purge_once(settings, roots)
 
 
 def _read_reason(path: Path) -> str:

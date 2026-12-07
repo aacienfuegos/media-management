@@ -21,6 +21,10 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "file_trash": ("A la papelera", "Ficheros"),
     "file_restore": ("Restaurado", "Ficheros"),
     "file_rename": ("Renombrado", "Ficheros"),
+    "upload_created": ("Subida creada", "Ficheros"),
+    "upload_done": ("Subida terminada", "Ficheros"),
+    "upload_failed": ("Subida fallida", "Ficheros"),
+    "upload_abandoned": ("Subida abandonada", "Ficheros"),
     "scan": ("Escaneo", "Sistema"),
     "scan_requested": ("Escaneo pedido", "Sistema"),
     "zip_built": ("ZIP generado", "Sistema"),
@@ -38,7 +42,7 @@ _KEYS = {
     "new": "nuevo", "gone": "desaparecidos", "request_id": "solicitud", "grant_id": "concesión",
     "link_file_id": "fichero del enlace", "file_id": "fichero", "entry_id": "entrada", "trash": "en papelera",
     "expires_at": "caduca", "name": "nombre", "reasons": "motivos", "status_code": "estado HTTP",
-    "range": "rango", "need": "necesita", "error": "error",
+    "range": "rango", "need": "necesita", "error": "error", "reason": "motivo", "id": "subida",
 }
 _MODES = {"open": "abierto", "password": "contraseña", "request": "por solicitud"}
 _HIDDEN = {"link_id"}
