@@ -102,6 +102,35 @@ def test_inventory_says_what_would_happen_without_writing(env: Env, panel: TestC
     assert snapshot(env) == before
 
 
+def test_a_clip_rejected_by_the_host_is_not_waiting_and_is_not_uploaded(env: Env, panel: TestClient) -> None:
+    """El host lo ha devuelto con su `.rechazado`: no va a pasar a buceo/ hasta que se
+    borre a mano, así que ni se sube ni sale como "esperando"."""
+    inbox = env.settings.upload_inbox
+    (inbox / NAME).write_bytes(b"x")
+    (inbox / f"{NAME}.rechazado").write_text("hash distinto\n")
+    r = post(panel, "/subir/inventario", {"files": [{"name": NAME, "size": 10}]})
+    assert r.status_code == 200, r.text
+    assert [(f["state"], f.get("where")) for f in r.json()["files"]] == [("exists", "rechazado")]
+    r = create(panel)
+    assert r.status_code == 409
+    assert r.json()["where"] == "rechazado" and r.json()["error"] == uploads.REJECTED_MESSAGE
+    assert os.listdir(env.settings.upload_parts) == []
+    assert sorted(os.listdir(inbox)) == [NAME, f"{NAME}.rechazado"]
+
+
+def test_a_rejection_appearing_before_the_end_fails_the_upload(env: Env, panel: TestClient, data: bytes) -> None:
+    upload_id = started(panel, data)
+    send(panel, upload_id, data)
+    (env.settings.upload_inbox / NAME).write_bytes(b"del host")
+    (env.settings.upload_inbox / f"{NAME}.rechazado").write_text("ffprobe\n")
+    r = finish(panel, upload_id, data)
+    assert r.status_code == 409
+    assert r.json()["status"] == "failed" and r.json()["reason"] == "rechazado por el host"
+    assert r.json()["where"] == "rechazado" and r.json()["error"] == uploads.REJECTED_MESSAGE
+    assert (env.settings.upload_inbox / NAME).read_bytes() == b"del host"
+    assert os.listdir(env.settings.upload_parts) == []
+
+
 @pytest.mark.parametrize("name", [
     "DJI_20261207101500_0001_D.LRF", "DJI_20261207101500_0001_D.SRT", "dji_20261207101500_0001_d.mp4",
     "buceo/DJI_20261207101500_0001_D.MP4", "../DJI_20261207101500_0001_D.MP4", "..",

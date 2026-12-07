@@ -263,7 +263,8 @@ Estados de la página:
   filtro real es el nombre).
 - **Inventario**: una fila por fichero con su estado antes de subir un byte: "Se subirá",
   "Ya está en buceo/", "Ya está en originales-120fps/", "Ya está en la entrada, esperando
-  a pasar a buceo/", "Ya está en la entrada, comprobándose", "Nombre no válido",
+  a pasar a buceo/", "Ya está en la entrada, comprobándose", "Rechazado por el host:
+  bórralo de la entrada para volver a subirlo" (en rojo), "Nombre no válido",
   "Fichero vacío", "A medias, X % subido" o "Hay una subida a medias de este nombre con
   otro tamaño". Debajo, lo libre, lo que necesita la tanda y lo que tiene que quedar; si no
   cabe, lo dice y el botón queda desactivado. Botón "Subir N ficheros (X GB)".
@@ -271,7 +272,9 @@ Estados de la página:
   "Comprobando lo ya subido (X %)" mientras relee del móvil la parte ya subida para el
   hash. Sin conexión, "Sin conexión, reintento en N s", con esperas de 2 a 60 s.
 - **Al terminar cada fichero**: "Subido y verificado", "No coincide: vuelve a subirlo" o
-  "Ya está: no se ha pasado a la entrada".
+  "Ya está: no se ha pasado a la entrada". Un clip con su `.rechazado` en la entrada no se
+  sube y sale en rojo con "Rechazado por el host: bórralo de la entrada para volver a
+  subirlo".
 - **Al terminar la tanda**: aviso fijo "No borres la SD hasta pasar `sync-buceo.sh` en el
   portátil", y se recargan las listas de la entrada.
 - **Sesión caducada** (una redirección, un 401 o un 403 en cualquier petición): aviso "La
