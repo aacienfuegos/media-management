@@ -1,7 +1,10 @@
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from media_management.panel.deps import CsrfHeaderUser
 from media_management.security import csrf_token
-from tests.conftest import CSRF_KEY, USER, Env
+from tests.conftest import CSRF_KEY, PANEL_HEADERS, TRAEFIK, USER, Env
 from tests.helpers import CSRF, create_link, send_files
 
 
@@ -86,3 +89,29 @@ def test_not_found_uses_panel_page_only_for_allowed_users(panel: TestClient) -> 
     assert missing.status_code == 404 and "Esta página no existe" in missing.text
     stranger = panel.get("/links/999999", headers={"X-Authentik-Username": "otra"})
     assert stranger.status_code == 403 and "Biblioteca" not in stranger.text
+
+
+def _header_csrf_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.post("/x")
+    async def x(user: CsrfHeaderUser) -> dict[str, str]:
+        return {"user": user}
+    return app
+
+
+GOOD = {"X-CSRF-Token": csrf_token(CSRF_KEY, USER), "Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"}
+
+
+@pytest.mark.parametrize("change", [
+    {"X-CSRF-Token": None}, {"X-CSRF-Token": ""}, {"X-CSRF-Token": csrf_token(CSRF_KEY, "otra")},
+    {"Origin": None}, {"Origin": "https://evil.example"}, {"Origin": "null"},
+    {"Sec-Fetch-Site": None}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},
+    {"Sec-Fetch-Site": "none"}])
+def test_header_csrf_requires_all_three(env: Env, change: dict[str, str | None]) -> None:
+    app = _header_csrf_app()
+    app.state.settings = env.settings
+    headers = {k: v for k, v in {**GOOD, **change}.items() if v is not None}
+    with TestClient(app, client=(TRAEFIK, 1), headers=PANEL_HEADERS) as c:
+        assert c.post("/x", headers=headers).status_code == 403
+        assert c.post("/x", headers=GOOD).json() == {"user": USER}
