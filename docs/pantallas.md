@@ -21,7 +21,7 @@ Todas las páginas extienden `base.html`:
   (`base.html:18-20`).
 - **Pestañas**: Biblioteca (`/library`), Enlaces (`/links`), Solicitudes (`/requests`) y
   Papelera (`/trash`) (`base.html:19-24`).
-- **Menú "Más"**: Manifiesto (`/manifest`), Tokens API (`/tokens`), Registro (`/audit`),
+- **Menú "Más"**: Subir buceo (`/subir`), Manifiesto (`/manifest`), Tokens API (`/tokens`), Registro (`/audit`),
   botón de atajos de teclado, selector de tema Sistema/Claro/Oscuro y el usuario de la
   sesión (`base.html:25-39`). El menú se cierra al pulsar fuera
   (`src/panel/static/panel.js:227-231`).
@@ -35,7 +35,9 @@ Todas las páginas extienden `base.html`:
   defecto o un texto plano (`src/panel/app.py:42-61`).
 - Las acciones destructivas piden confirmación del navegador con `data-confirm`
   (`src/panel/static/panel.js:254-256`).
-- Todas las acciones POST llevan el campo oculto `csrf` (ver `datos.md`, "Panel").
+- Todas las acciones POST de formulario llevan el campo oculto `csrf`; las de la subida
+  de buceo, que el JavaScript hace con `fetch`, lo llevan en la cabecera `X-CSRF-Token`
+  (ver `datos.md`, "Panel").
 
 ### Atajos de teclado
 
@@ -69,6 +71,8 @@ No se disparan mientras se escribe en un campo, salvo `Esc`, ni con `Ctrl`, `Cmd
 | `/requests` | Solicitudes | Pestaña, `g s`, tarjeta de Inicio, aviso en Enlaces | `src/panel/requests_routes.py:33-52`, `requests.html` |
 | `/requests/{id}` | Solicitud | "ver detalles" en Solicitudes, "Resolver" en el enlace | `src/panel/requests_routes.py:55-67`, `request.html` |
 | `/trash` | Papelera | Pestaña, `g p` | `src/panel/trash_routes.py:97-101`, `trash.html` |
+| `/subir` | Subir buceo | Menú "Más", tarjeta de Inicio | `src/panel/upload_routes.py`, `upload.html` |
+| `/subir/entrada` | (JSON, no pantalla) | Recarga de las listas de la entrada al acabar una tanda | `src/panel/upload_routes.py` |
 | `/manifest` | Manifiesto | Menú "Más", fila de Inicio | `src/panel/catalog_routes.py:142-148`, `manifest.html` |
 | `/manifest/compare` | Comparación | "ver" en Inicio (`home.html:66`) | `src/panel/catalog_routes.py:151-156`, `compare.html` |
 | `/tokens` | Tokens API | Menú "Más" | `src/panel/admin_routes.py:16-20`, `tokens.html` |
@@ -78,7 +82,8 @@ No se disparan mientras se escribe en un campo, salvo `Esc`, ni con `Ctrl`, `Cmd
 ### Inicio (`/`)
 
 Muestra: aviso si la biblioteca no está disponible; búsqueda que manda a `/library?q=`;
-tarjetas de solicitudes pendientes (resaltada si hay alguna) y enlaces activos; una
+tarjetas de solicitudes pendientes (resaltada si hay alguna), enlaces activos y Subir
+buceo (con los ficheros que esperan en la entrada); una
 tarjeta por raíz con ficheros, tamaño y etiquetas (compartible, manifiesto, sincronizada,
 exige 2ª copia); y una tabla de estado: último escaneo, biblioteca montada, worker,
 Jellyfin, export de IDs, manifiesto y comparación (`home.html:4-69`).
@@ -243,6 +248,49 @@ papelera, restaurado o vaciado) (`trash.html`, `src/panel/trash_routes.py:97-101
 | Ya hay otro fichero con ese nombre | | Misma pantalla con 409 y el error |
 
 Fuente: `src/panel/trash_routes.py:104-126`, `src/panel/deps.py:158`.
+
+### Subir buceo (`/subir`)
+
+Sube clips de la cámara desde el navegador del móvil a `entrada-buceo/`
+(`upload.html`, `src/panel/static/upload.js`, `src/panel/upload_routes.py`). Necesita
+JavaScript (`<noscript>` lo dice).
+
+Estados de la página:
+
+- **No disponible**: sin el centinela, sin `entrada-buceo/` o sin `.subidas/` (o si son
+  un enlace simbólico), un aviso con el motivo y sin selector.
+- **Elegir**: selector de ficheros múltiple (`accept=".MP4,.JPG"`, solo una ayuda: el
+  filtro real es el nombre).
+- **Inventario**: una fila por fichero con su estado antes de subir un byte: "Se subirá",
+  "Ya está en buceo/", "Ya está en originales-120fps/", "Ya está en la entrada, esperando
+  a pasar a buceo/", "Ya está en la entrada, comprobándose", "Nombre no válido",
+  "Fichero vacío", "A medias, X % subido" o "Hay una subida a medias de este nombre con
+  otro tamaño". Debajo, lo libre, lo que necesita la tanda y lo que tiene que quedar; si no
+  cabe, lo dice y el botón queda desactivado. Botón "Subir N ficheros (X GB)".
+- **Subiendo**: de uno en uno, con una barra por fichero y otra del total. Al reanudar,
+  "Comprobando lo ya subido (X %)" mientras relee del móvil la parte ya subida para el
+  hash. Sin conexión, "Sin conexión, reintento en N s", con esperas de 2 a 60 s.
+- **Al terminar cada fichero**: "Subido y verificado", "No coincide: vuelve a subirlo" o
+  "Ya está: no se ha pasado a la entrada".
+- **Al terminar la tanda**: aviso fijo "No borres la SD hasta pasar `sync-buceo.sh` en el
+  portátil", y se recargan las listas de la entrada.
+- **Sesión caducada** (una redirección, un 401 o un 403 en cualquier petición): aviso "La
+  sesión ha caducado: recarga la página, vuelve a entrar y elige los mismos ficheros para
+  seguir", y no sale ninguna petición más.
+- **Wake Lock**: mientras sube, la pantalla no se apaga (se vuelve a pedir al volver a la
+  pestaña); si el navegador no lo deja, aviso "Deja la pantalla encendida mientras sube".
+- **Lo que espera en la entrada**: tres listas, "Esperando a pasar a buceo/",
+  "Comprobándose" (`.entrada-proceso/`) y "Rechazados" con la primera línea de su
+  `.rechazado`. Vacías, "Nada esperando".
+
+Peticiones del JavaScript (todas con el CSRF por cabecera, cuerpo JSON salvo el trozo):
+
+| POST | Qué hace | Respuestas |
+|---|---|---|
+| `/subir/inventario` | Estado de cada fichero y espacio, sin escribir | 200; 503 si no está disponible |
+| `/subir/crear` | Crea la subida o devuelve la que está a medias con ese nombre y tamaño | 200 `{upload_id, received}`; 409 si ya está; 422 nombre no válido; 507 no cabe; 503 |
+| `/subir/{id}/trozo?offset=N` | Añade un trozo de hasta 16 MiB | 200 `{received}`; 409 con el desplazamiento real; 413; 507; 404 |
+| `/subir/{id}/terminar` | Comprueba tamaño y SHA-256 y pasa a la entrada | 200; 409 si faltan bytes o ya está; 422 si el hash no coincide |
 
 ### Manifiesto (`/manifest`) y Comparación (`/manifest/compare`)
 

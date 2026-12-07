@@ -141,6 +141,25 @@ async def require_csrf(request: Request, user: User) -> str:
 CsrfUser = Annotated[str, Depends(require_csrf)]
 
 
+async def require_csrf_header(request: Request, user: User) -> str:
+    """CSRF de las peticiones `fetch` de la subida. No lee el cuerpo, que el handler
+    lee después a su manera, y no da por bueno que falte nada: las tres cabeceras las
+    pone el navegador en un `fetch` al mismo origen, y `X-CSRF-Token` obliga además a
+    un preflight que otra web no pasa."""
+    if request.headers.get("sec-fetch-site") != "same-origin":
+        raise HTTPException(403, "petición de otro origen")
+    origin = request.headers.get("origin")
+    if not origin or urlsplit(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "petición de otro origen")
+    given = request.headers.get("x-csrf-token", "")
+    if not given or not check_csrf(settings_of(request).csrf_key, user, given):
+        raise HTTPException(403, "token CSRF inválido")
+    return user
+
+
+CsrfHeaderUser = Annotated[str, Depends(require_csrf_header)]
+
+
 # El aviso tras una acción viaja como clave en la URL de la redirección, nunca como
 # texto: así la URL no puede inyectar mensajes en el panel.
 FLASH = {

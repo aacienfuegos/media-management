@@ -91,3 +91,12 @@ def test_roots_outside_base_or_overlapping_are_rejected(tmp_path: Path) -> None:
         f'[[roots]]\nname = "a"\npath = "{settings.media_base}/x"\nsynced = true\nrenamable = true\n')
     with pytest.raises(ValueError, match="no se puede renombrar"):
         load_roots(settings)
+
+
+@pytest.mark.parametrize("folder", [".trash", "entrada-buceo", ".subidas", ".entrada-proceso"])
+def test_upload_folders_cannot_overlap_a_root(tmp_path: Path, folder: str) -> None:
+    settings = make_settings(tmp_path)
+    for path in (f"{settings.media_base}/{folder}", f"{settings.media_base}/{folder}/dentro"):
+        settings.roots_file.write_text(f'[[roots]]\nname = "a"\npath = "{path}"\n')
+        with pytest.raises(ValueError, match="no puede solaparse"):
+            load_roots(settings)

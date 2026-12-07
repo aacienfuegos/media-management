@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     zip_retry_s: int = 300
     zip_max_attempts: int = 5
 
+    # Subida de buceo desde el panel: lo que tiene que quedar libre en la biblioteca y
+    # cuántos días sin trozos nuevos hacen falta para dar una subida por abandonada.
+    upload_min_free_gb: int = 200
+    upload_abandon_days: int = 7
+
     ticket_ttl_s: int = 4 * 3600
     link_default_days: int = 7
     link_max_days: int = 90
@@ -79,6 +84,20 @@ class Settings(BaseSettings):
     @property
     def sentinel(self) -> Path:
         return self.media_base / SENTINEL_NAME
+
+    # Carpetas de la subida: fijas porque son el contrato con el script del host que
+    # pasa lo subido a buceo/. Configurables, solo podrían dejar de coincidir.
+    @property
+    def upload_inbox(self) -> Path:
+        return self.media_base / "entrada-buceo"
+
+    @property
+    def upload_parts(self) -> Path:
+        return self.media_base / ".subidas"
+
+    @property
+    def upload_processing(self) -> Path:
+        return self.media_base / ".entrada-proceso"
 
 
 def require_key(value: str, name: str) -> str:
