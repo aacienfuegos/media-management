@@ -58,8 +58,11 @@ def load_roots(settings: Settings) -> dict[str, Root]:
         # y la papelera están en el mismo sistema de ficheros, bajo la misma base.
         if not root.path.is_relative_to(base) or root.path == base:
             raise ValueError(f"la raíz {root.name} tiene que estar dentro de {base}")
-        if settings.trash_dir.is_relative_to(root.path) or root.path.is_relative_to(settings.trash_dir):
-            raise ValueError(f"la papelera no puede solaparse con la raíz {root.name}")
+        for what, path in (("la papelera", settings.trash_dir), ("entrada-buceo/", settings.upload_inbox),
+                           (".subidas/", settings.upload_parts),
+                           (".entrada-proceso/", settings.upload_processing)):
+            if path.is_relative_to(root.path) or root.path.is_relative_to(path):
+                raise ValueError(f"{what} no puede solaparse con la raíz {root.name}")
         roots[root.name] = root
     if settings.zips_dir is not None:
         _check_zips_dir(settings.zips_dir, settings, roots)
