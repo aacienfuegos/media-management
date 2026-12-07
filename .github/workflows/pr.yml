@@ -28,26 +28,45 @@ jobs:
       - name: Instalar uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      # uv export --no-hashes da solo nombre==versión, pero uv sync descarga la URL del lock: un PR
-      # podría apuntar una rueda de PyPI a otro host con la misma versión y pip-audit no lo vería.
-      # Por eso todo lo del lock tiene que venir de PyPI. Va aquí y no en un script del repo para
-      # que el PR no pueda cambiar la comprobación (pr.yml tiene dueño en CODEOWNERS).
+      # pip-audit audita el nombre y la versión de cada entrada del lock (uv export
+      # --no-hashes), pero uv sync instala el fichero de la URL sin comparar su nombre con el de
+      # la entrada: una entrada A==X con la rueda de B==X, o de A en otra versión, pasaría la
+      # auditoría e instalaría otra cosa. Por eso cada fichero (sdist y ruedas) tiene que ser
+      # uno de los que PyPI publica para ese nombre y esa versión, con ese hash, y no llevar más
+      # claves que url, hash, size y upload-time (un path o un filename no pasarían por la URL
+      # que se comprueba). Si PyPI no responde, el paso falla. Va aquí y no en un script del
+      # repo para que el PR no pueda cambiar la comprobación (pr.yml tiene dueño en CODEOWNERS).
+      # image.yml lleva una copia idéntica.
       - name: Fuentes del lockfile
         run: |
           python3 -I - <<'EOF'
-          import sys, tomllib
+          import json, sys, tomllib
+          from urllib.parse import quote
+          from urllib.request import urlopen
           lock = tomllib.load(open("uv.lock", "rb"))
           pypi = "https://files.pythonhosted.org/packages/"
+          claves = {"url", "hash", "size", "upload-time"}
           malos = []
           for p in lock["package"]:
               src = p.get("source", {})
               if src in ({"editable": "."}, {"virtual": "."}):
                   continue
+              publicados = None
               if src != {"registry": "https://pypi.org/simple"}:
                   malos.append(f'{p["name"]}: source {src}')
+              else:
+                  api = f'https://pypi.org/pypi/{quote(p["name"], safe="")}/{quote(p["version"], safe="")}/json'
+                  d = json.load(urlopen(api, timeout=30))
+                  publicados = {(u["url"], "sha256:" + u["digests"]["sha256"]) for u in d["urls"]}
               for a in [p.get("sdist", {})] + p.get("wheels", []):
-                  if a and not a.get("url", "").startswith(pypi):
+                  if not a:
+                      continue
+                  if set(a) - claves:
+                      malos.append(f'{p["name"]}: claves de más {sorted(set(a) - claves)} en {a.get("url")}')
+                  if not a.get("url", "").startswith(pypi):
                       malos.append(f'{p["name"]}: {a.get("url")}')
+                  elif publicados is not None and (a["url"], a.get("hash")) not in publicados:
+                      malos.append(f'{p["name"]} {p["version"]}: {a["url"]} no es de PyPI para esta versión o su hash no cuadra')
           for m in malos:
               print(m)
           sys.exit(1 if malos else 0)
