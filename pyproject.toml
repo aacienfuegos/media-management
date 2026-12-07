@@ -33,6 +33,9 @@ packages = ["src/media_management"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# -rs: la CI corre `pytest -q` y así lista los tests saltados y por qué
+# (test_upload_js.py no puede saltarse en la CI).
+addopts = "-rs"
 filterwarnings = ["ignore::DeprecationWarning:starlette.testclient", "ignore:Using `httpx`"]
 markers = [
     "local: prueba contra datos reales de fixtures/local (se salta si no están)",

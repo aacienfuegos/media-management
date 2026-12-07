@@ -112,3 +112,19 @@ CREATE TABLE IF NOT EXISTS state (
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Subidas de buceo desde el panel. `id` es también el nombre del fichero a medias en
+-- `.subidas/` (`<id>.part`): lo genera el servidor, nunca sale del cliente.
+CREATE TABLE IF NOT EXISTS uploads (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+    received_bytes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN ('active', 'done', 'failed', 'abandoned')),
+    reason TEXT,
+    sha256 TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uploads_active_name ON uploads (name) WHERE status = 'active';

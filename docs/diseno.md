@@ -121,6 +121,8 @@ Las dos hojas desactivan animaciones y transiciones con `prefers-reduced-motion`
 | Solicitud | `.request-list`, `.request` | `panel.css:233-239` | Borde izquierdo con `--warn` |
 | Diálogo de atajos | `dialog.shortcuts` | `panel.css:241-245` | |
 | Teclas | `kbd` | `panel.css:44` | |
+| Barra de progreso | `progress` nativo con estilo, `.upload-total` | `panel.css:280-299` | Fondo `--surface-2` y relleno `--accent`; una por fichero y otra del total en Subir buceo |
+| Estados de fila de la subida | `.upload-table`, `.upload-row` con `.ok`, `.warn`, `.bad`, `.busy` | `panel.css:280-299` | Borde izquierdo de 3 px y texto del estado con `--ok`, `--warn`, `--bad` o `--accent`; sin estado, neutro |
 
 ### Página pública (`share.css`)
 

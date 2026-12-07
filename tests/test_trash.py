@@ -21,10 +21,12 @@ def today() -> str:
 
 
 def test_app_never_unlinks() -> None:
-    """La única excepción son los zips de enlaces: datos derivados, fuera de la
-    biblioteca, y con sus propios límites (test_zips.test_sweep_only_touches_its_own_names)."""
+    """Las únicas excepciones son los zips de enlaces, datos derivados fuera de la
+    biblioteca con sus propios límites (test_zips.test_sweep_only_touches_its_own_names),
+    y los ficheros a medias de la subida, solo en uploads._discard
+    (test_uploads_logic.test_unlink_only_inside_discard)."""
     forbidden = re.compile(r"\b(unlink|rmtree|os\.remove|os\.rmdir|shutil\.move|shutil\.rmtree)\s*\(")
-    offenders = [f"{p}:{i}" for p in SRC.rglob("*.py") if p.name != "zips.py"
+    offenders = [f"{p}:{i}" for p in SRC.rglob("*.py") if p.name not in ("zips.py", "uploads.py")
                  for i, line in enumerate(p.read_text().splitlines(), 1) if forbidden.search(line)]
     assert offenders == []
 

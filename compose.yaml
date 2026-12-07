@@ -49,9 +49,13 @@ services:
     environment:
       <<: *app-env
       MM_CSRF_KEY: ${MM_CSRF_KEY:?}
+      MM_UPLOAD_MIN_FREE_GB: ${UPLOAD_MIN_FREE_GB:-200}
+      MM_UPLOAD_ABANDON_DAYS: ${UPLOAD_ABANDON_DAYS:-7}
     ports: ["${PANEL_BIND:-8002}:8002"]
     volumes:
       - ${ROOTS_FILE:?}:/config/roots.toml:ro
+      # Con escritura: mover a la papelera, renombrar y la subida de buceo
+      # (entrada-buceo/ y .subidas/, deploy/README.md).
       - ${MEDIA_DIR:?}:/media
       - ${DATA_DIR:?}/main:/data/main
       - ${DATA_DIR:?}/public:/data/public

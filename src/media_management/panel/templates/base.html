@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/panel.css">
 <script src="/static/theme.js"></script>
 <script src="/static/panel.js" defer></script>
+{% block head %}{% endblock %}
 </head>
 <body>
 <a class="skip" href="#main">Saltar al contenido</a>
@@ -25,6 +26,7 @@
   <details class="more">
     <summary>Más</summary>
     <nav aria-label="Administración">
+      {{ tab('/subir', 'Subir buceo') }}
       {{ tab('/manifest', 'Manifiesto') }}
       {{ tab('/tokens', 'Tokens API') }}
       {{ tab('/audit', 'Registro') }}

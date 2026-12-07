@@ -73,6 +73,8 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
     for name in ("buceo", "originales-120fps", "send"):
         (base / name).mkdir(parents=True, exist_ok=True)
     (base / SENTINEL_NAME).write_text("")
+    for name in ("entrada-buceo", ".subidas", ".entrada-proceso"):
+        (base / name).mkdir(exist_ok=True)
     roots_file = tmp_path / "roots.toml"
     roots_file.write_text(ROOTS_TOML.format(base=base))
     (tmp_path / "manifiesto").mkdir(exist_ok=True)
@@ -80,7 +82,7 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
     (tmp_path / "zips" / ".zips-root").write_text("")
     values: dict[str, object] = {
         "roots_file": roots_file, "media_base": base, "data_dir": tmp_path / "data",
-        "zips_dir": tmp_path / "zips", "zip_min_free_gb": 0,
+        "zips_dir": tmp_path / "zips", "zip_min_free_gb": 0, "upload_min_free_gb": 0,
         "ticket_key": TICKET_KEY, "csrf_key": CSRF_KEY, "jellyfin_url": "",
         "jellyfin_ids_file": tmp_path / "jellyfin-ids.json",
         "manifest_path": tmp_path / "manifiesto" / "buceo.candidate.json",

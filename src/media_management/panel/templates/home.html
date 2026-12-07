@@ -26,6 +26,11 @@
     <div class="value">{{ active_links }}</div>
     <div class="sub">Ver descargas y caducidades</div>
   </a>
+  <a class="stat" href="/subir">
+    <div class="label">Subir buceo</div>
+    <div class="value">{{ inbox_waiting }}</div>
+    <div class="sub">{% if inbox_waiting %}Esperan en la entrada a pasar a buceo/{% else %}Subir clips desde el móvil{% endif %}</div>
+  </a>
 </section>
 
 <h2 class="section-title">Raíces</h2>

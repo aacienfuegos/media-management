@@ -5,11 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from media_management.panel.app import create_app as create_panel
 from media_management.public.app import create_app as create_public
 from media_management.settings import Settings
-from tests.conftest import make_settings
+from tests.conftest import Env, make_settings
+from tests.helpers import sql
 
 REPO = Path(__file__).resolve().parent.parent
 needs_docker = pytest.mark.skipif(shutil.which("docker") is None, reason="sin docker")
@@ -24,6 +26,22 @@ def test_empty_env_vars_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings()  # type: ignore[call-arg]
     assert s.manifest_compare_with is None and s.jellyfin_ids_file is None and s.manifest_path is None
     assert s.panel_allowed_users == ["andres"]
+
+
+def test_upload_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key, value in {"MM_ROOTS_FILE": "/r.toml", "MM_MEDIA_BASE": "/m", "MM_DATA_DIR": "/d"}.items():
+        monkeypatch.setenv(key, value)
+    s = Settings()  # type: ignore[call-arg]
+    assert (s.upload_min_free_gb, s.upload_abandon_days) == (200, 7)
+    assert (s.upload_inbox, s.upload_parts, s.upload_processing) == (
+        Path("/m/entrada-buceo"), Path("/m/.subidas"), Path("/m/.entrada-proceso"))
+    monkeypatch.setenv("MM_UPLOAD_MIN_FREE_GB", "50")
+    assert Settings().upload_min_free_gb == 50  # type: ignore[call-arg]
+
+
+def test_uploads_table_exists_after_the_panel_starts(env: Env, panel: TestClient) -> None:
+    tables = sql(env, "SELECT name FROM sqlite_master WHERE name IN ('uploads', 'uploads_active_name')")
+    assert sorted(t[0] for t in tables) == ["uploads", "uploads_active_name"]
 
 
 def test_public_refuses_to_start_without_ticket_key(tmp_path: Path) -> None:

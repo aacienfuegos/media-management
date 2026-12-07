@@ -72,6 +72,16 @@ El paquete tiene cuatro procesos: tres web (`panel`, `api`, `public`) y el `work
   vaciado (`src/panel/trash_routes.py`, `src/trash.py:1-8`). No se puede mover si la raíz
   no permite borrar o exige segunda copia (`src/panel/policy.py:6-18`).
 - **Renombrar**: solo en raíces `renamable` y no `synced` (`src/panel/policy.py:21-22`).
+- **Subir buceo**: clips de la cámara (`DJI_<14 dígitos>_<4 dígitos>_D.MP4` o `.JPG`)
+  desde el navegador del móvil, con la SD por OTG. Antes de subir nada enseña, por
+  fichero, si se subirá, si ya está (en `buceo/`, `originales-120fps/` o en la entrada),
+  si el nombre no vale o si está a medias, y si cabe dejando libre el mínimo
+  (`MM_UPLOAD_MIN_FREE_GB`, 200 GB por defecto). La subida va por trozos y se reanuda tras
+  un corte de red o al volver a elegir los mismos ficheros; al terminar se comprueba el
+  SHA-256 y el fichero pasa a `entrada-buceo/` con su `.sha256`, de donde lo recoge el
+  script del host (CIE-1704) para moverlo a `buceo/`. También enseña lo que espera en la
+  entrada, lo que el host está comprobando y lo rechazado con su motivo
+  (`src/uploads.py`, `src/panel/upload_routes.py`, `src/panel/static/upload.js`).
 - **Manifiesto**: el último manifiesto generado, clip a clip, con avisos de clips sin
   fecha y nombres fuera del patrón; y la comparación con el manifiesto anterior durante
   el traspaso (`src/panel/catalog_routes.py:142-156`).
@@ -128,11 +138,14 @@ OpenAPI se publica sin token en `/api/v1/openapi.json` (`src/api/app.py:24-25`).
 ## Lo que no hace
 
 - No borra ficheros de la biblioteca: mueve a una papelera y el vaciado lo hace un timer
-  del host (`src/trash.py:1-8`, `deploy/host/media-trash-purge.sh`). La única excepción
-  son los ZIP de los enlaces, que el worker borra dentro de su directorio
-  (`src/zips.py:14-15`).
-- No sube ni edita media, ni transcodifica: lee metadatos y sirve los ficheros tal cual
-  (`src/media_meta.py`, `src/public/routes.py:195-239`).
+  del host (`src/trash.py:1-8`, `deploy/host/media-trash-purge.sh`). Hay dos excepciones,
+  las dos fuera de la biblioteca: los ZIP de los enlaces, que el worker borra dentro de su
+  directorio (`src/zips.py:14-15`), y los ficheros a medias propios de la subida en
+  `.subidas/`, que el panel borra por id al fallar o abandonarse una subida
+  (`src/uploads.py`, `_discard`).
+- No edita media ni transcodifica: lee metadatos y sirve los ficheros tal cual
+  (`src/media_meta.py`, `src/public/routes.py:195-239`). Lo único que sube es la entrada
+  de buceo, y no la mueve a la biblioteca: eso lo hace el host.
 - No tiene cuentas para quien recibe un enlace ni recuperación de URL, código o token
   perdidos: se guardan hasheados (`src/panel/templates/link.html:121`,
   `src/public/static/share.js`, `showNewCode`).

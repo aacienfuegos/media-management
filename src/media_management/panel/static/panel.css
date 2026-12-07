@@ -277,6 +277,26 @@ dialog.shortcuts dd { margin: 0; }
   .thumb { width: 56px; height: 32px; }
   .cell-thumb { width: 4rem; padding-right: .25rem; }
 }
+/* Subida de buceo: barra de progreso y estado de cada fila del inventario. */
+progress { appearance: none; width: 100%; height: .5rem; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--accent); overflow: hidden; vertical-align: middle; }
+progress::-webkit-progress-bar { background: var(--surface-2); border-radius: 999px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+.upload-table td:first-child { border-left: 3px solid transparent; overflow-wrap: anywhere; }
+.upload-table .state { display: block; }
+.upload-table progress { margin-top: .3rem; }
+.upload-row.ok td:first-child { border-left-color: var(--ok); }
+.upload-row.ok .state { color: var(--ok); }
+.upload-row.warn td:first-child { border-left-color: var(--warn); }
+.upload-row.warn .state { color: var(--warn); }
+.upload-row.bad td:first-child { border-left-color: var(--bad); }
+.upload-row.bad .state { color: var(--bad); }
+.upload-row.busy td:first-child { border-left-color: var(--accent); }
+.upload-row.busy .state { color: var(--accent); }
+.upload-total { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 1rem; }
+.upload-total progress { flex: 1 1 auto; }
+#upload-files { display: block; width: 100%; margin: .5rem 0 1rem; }
+.upload-lists ul { margin: .25rem 0 .75rem; padding-left: 1.2rem; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

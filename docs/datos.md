@@ -40,6 +40,7 @@ Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
 | Enlaces | `links`, `link_files`, `link_zips` | Un enlace tiene varios `link_files` (cada uno apunta a un `files` y guarda la miniatura ya limpia) y como mucho un `link_zips` | 26-62 |
 | Accesos | `grants`, `api_tokens` | Una concesión por solicitud aprobada, ligada a un enlace; tokens de integración, con su hash | 64-83 |
 | Operación | `trash_entries`, `audit`, `state` | Entradas de papelera que apuntan a `files`; registro de cambios; pares clave-valor del worker (último escaneo, latido, manifiesto, comparación, escaneo pedido, problema de media) | 85-114 |
+| Subida | `uploads` | Una fila por subida de buceo desde el panel: id del servidor (también nombre del fichero a medias `.subidas/<id>.part`), nombre de la cámara, tamaño declarado y recibido, estado (`active`, `done`, `failed`, `abandoned`), motivo, SHA-256 verificado, quién y cuándo. Un índice único parcial deja una sola `active` por nombre. No apunta a `files`: lo subido entra en el catálogo cuando el host lo mueve a `buceo/` y el worker lo escanea | 116-130 |
 
 ### `public.db` (`src/schema_public.sql`)
 
@@ -48,6 +49,12 @@ Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
 | Accesos | `tickets`, `ticket_zip_entries`, `auth_attempts`, `access_requests` | Un ticket por descarga iniciada, de un fichero o del ZIP (`link_file_id` 0, `src/public/routes.py:33-34`), con lo que contenía el ZIP en ese momento; intentos de credencial por enlace e IP; solicitudes con el hash del código | 1-18, 33-59 |
 | Descargas | `downloads` | Una fila por petición servida de un ticket (también cada `Range`) | 20-31 |
 | Operación | `events` | Registro del proceso público; el panel lo muestra junto a `audit` (`src/panel/admin_routes.py:53-89`) | 61-71 |
+
+La auditoría de la subida va a `audit` con las acciones `upload_created`,
+`upload_done`, `upload_failed` y `upload_abandoned` ("Ficheros" en el Registro), con el
+nombre del fichero como `target`, el usuario, la IP (salvo `upload_abandoned`, que la
+decide la limpieza periódica y no una petición) y en el detalle el id, el tamaño y el
+motivo (`src/uploads.py`, `src/panel/audit_labels.py`).
 
 ## Migraciones
 
@@ -100,6 +107,12 @@ Tres flujos separados, uno por proceso. Ninguno comparte código de identidad co
    - El formulario lleva `csrf`, un HMAC del usuario con `MM_CSRF_KEY`, comparado en
      tiempo constante (líneas 134-137; `src/security.py:117-122`). El token no caduca:
      depende solo del usuario y de la clave.
+   - Las peticiones de la subida de buceo (`/subir/...`, con `fetch`) usan otra
+     dependencia, `CsrfHeaderUser` (`require_csrf_header`, `src/panel/deps.py`), que no
+     lee el cuerpo y no da nada por bueno: `Sec-Fetch-Site` tiene que estar y ser
+     `same-origin` (no vale `none`), `Origin` tiene que estar y coincidir con `Host`, y el
+     mismo token va en la cabecera `X-CSRF-Token`. La página lo lleva en
+     `<meta name="csrf-token">`.
 5. **IP para el registro**: la última de `X-Forwarded-For`, la que añade el proxy de
    confianza (`src/panel/deps.py:102-108`).
 
