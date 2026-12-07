@@ -41,6 +41,10 @@ CHUNK_MAX = 16 * 1024 * 1024
 GB = 1024**3
 PURGE_EVERY_S = 3600
 _REASON_MAX = 4096
+# Un clip que el host ha devuelto a la entrada con su `.rechazado`: no pasará a buceo/
+# hasta que alguien lo borre a mano, así que ni "ya está" ni en verde.
+REJECTED = "rechazado"
+REJECTED_MESSAGE = "Rechazado por el host: bórralo de la entrada para volver a subirlo"
 
 # Un solo proceso sirve el panel (cli.py, sin workers): un lock por subida basta para
 # que un trozo, el final y la limpieza de la misma subida no se crucen.
@@ -85,6 +89,8 @@ def _library_index(settings: Settings) -> dict[str, str]:
 
 def _staged(settings: Settings, name: str) -> str | None:
     inbox = settings.upload_inbox
+    if os.path.lexists(inbox / f"{name}.rechazado"):
+        return REJECTED
     if os.path.lexists(inbox / name) or os.path.lexists(inbox / f"{name}.sha256"):
         return "entrada-buceo/"
     if os.path.lexists(settings.upload_processing / name):
@@ -223,7 +229,7 @@ async def create(conn: aiosqlite.Connection, settings: Settings, roots: dict[str
         return {"upload_id": upload["id"], "received": upload["received_bytes"]}
     where = (await existing(settings, [name])).get(name)
     if where is not None:
-        raise UploadError(409, f"Ya está en {where}", where=where)
+        raise UploadError(409, REJECTED_MESSAGE if where == REJECTED else f"Ya está en {where}", where=where)
     free = await free_bytes(settings)
     needed = size + await pending_bytes(conn)
     min_free = settings.upload_min_free_gb * GB
@@ -362,10 +368,12 @@ async def complete(conn: aiosqlite.Connection, settings: Settings, roots: dict[s
             raise UploadError(422, "No coincide: vuelve a subirlo", status="failed", reason=reason)
         where = (await existing(settings, [name])).get(name)
         if where is not None:
-            reason = f"ya está en {where}"
+            if where == REJECTED:
+                reason, text = "rechazado por el host", REJECTED_MESSAGE
+            else:
+                reason, text = f"ya está en {where}", f"Ya está en {where}: no se ha pasado a la entrada"
             await _fail(conn, settings, upload, reason, user, ip)
-            raise UploadError(409, f"Ya está en {where}: no se ha pasado a la entrada", status="failed",
-                              reason=reason, where=where)
+            raise UploadError(409, text, status="failed", reason=reason, where=where)
         await _publish(conn, settings, upload, actual, user, ip)
 
 
