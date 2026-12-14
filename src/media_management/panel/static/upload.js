@@ -145,7 +145,10 @@
     "originales-120fps/": "Ya está en originales-120fps/",
     "entrada-buceo/": "Ya está en la entrada, esperando a pasar a buceo/",
     ".entrada-proceso/": "Ya está en la entrada, comprobándose",
+    rechazado: "Rechazado por el host: bórralo de la entrada para volver a subirlo",
   };
+  // Lo que ya está y llegará (o llegó) a buceo/ sale en verde; un rechazado, no.
+  const settled = (where) => where !== ".subidas/" && where !== "rechazado";
 
   async function inventory() {
     $("upload-error").hidden = true;
@@ -188,7 +191,7 @@
         queue.push(it);
         setRow(it, "warn", `A medias, ${pct(it.confirmed, it.size)} % subido`);
       } else if (f.state === "exists") {
-        setRow(it, "ok", WHERE[f.where] || "Ya está");
+        setRow(it, settled(f.where) ? "ok" : "bad", WHERE[f.where] || "Ya está");
       } else if (f.state === "conflict") {
         setRow(it, "bad", "Hay una subida a medias de este nombre con otro tamaño");
       } else if (f.state === "empty") {
@@ -233,7 +236,7 @@
     if (created.status === 507) throw new Fatal(message(created));
     if (created.status !== 200) {
       const where = created.data && created.data.where;
-      finish(it, created.status === 409 && where !== ".subidas/" ? "ok" : "bad", message(created));
+      finish(it, created.status === 409 && settled(where) ? "ok" : "bad", message(created));
       return;
     }
     const uploadId = created.data.upload_id;
