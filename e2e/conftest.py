@@ -148,3 +148,8 @@ def crear_enlace(page: Page, fichero: Fichero, modo: str = "Cualquiera con el en
     href = page.get_by_role("link", name="Ver el enlace y sus descargas").get_attribute("href") or ""
     return Enlace(id=int(href.rsplit("/", 1)[-1]), url=url, titulo=titulo)
 
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # TEMPORAL (CA13): orden inverso, para ver que ninguna prueba depende de otra. Se
+    # revierte antes de pasar a revisión.
+    items.reverse()
