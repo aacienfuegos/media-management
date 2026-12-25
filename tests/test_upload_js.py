@@ -68,3 +68,13 @@ def test_client_stops_on_expired_session_and_never_follows_redirects() -> None:
     assert code.count("fetch(") == 1 and 'redirect: "manual"' in code and 'credentials: "same-origin"' in code
     assert 'resp.type === "opaqueredirect" || resp.status === 401 || resp.status === 403' in code
     assert "/^DJI_[0-9]{14}_[0-9]{4}_D\\.(MP4|JPG)$/;" in code
+
+
+def test_a_rejected_clip_is_red_and_says_so() -> None:
+    """Un rechazado por el host no está "esperando": sale en rojo en el inventario y al
+    subir, con el mismo texto que el servidor."""
+    code = (STATIC / "upload.js").read_text()
+    assert 'rechazado: "Rechazado por el host: bórralo de la entrada para volver a subirlo",' in code
+    assert 'const settled = (where) => where !== ".subidas/" && where !== "rechazado";' in code
+    assert 'setRow(it, settled(f.where) ? "ok" : "bad", WHERE[f.where] || "Ya está");' in code
+    assert 'finish(it, created.status === 409 && settled(where) ? "ok" : "bad", message(created));' in code
