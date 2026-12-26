@@ -296,6 +296,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .upload-total { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 1rem; }
 .upload-total progress { flex: 1 1 auto; }
 #upload-files { display: block; width: 100%; margin: .5rem 0 1rem; }
+#x9-sd, #x9-x9 { display: block; width: 100%; margin: .5rem 0 0; }
 .upload-lists ul { margin: .25rem 0 .75rem; padding-left: 1.2rem; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

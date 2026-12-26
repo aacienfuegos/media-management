@@ -41,6 +41,7 @@ Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
 | Accesos | `grants`, `api_tokens` | Una concesión por solicitud aprobada, ligada a un enlace; tokens de integración, con su hash | 64-83 |
 | Operación | `trash_entries`, `audit`, `state` | Entradas de papelera que apuntan a `files`; registro de cambios; pares clave-valor del worker (último escaneo, latido, manifiesto, comparación, escaneo pedido, problema de media) | 85-114 |
 | Subida | `uploads` | Una fila por subida de buceo desde el panel: id del servidor (también nombre del fichero a medias `.subidas/<id>.part`), nombre de la cámara, tamaño declarado y recibido, estado (`active`, `done`, `failed`, `abandoned`), motivo, SHA-256 verificado, quién y cuándo. Un índice único parcial deja una sola `active` por nombre. No apunta a `files`: lo subido entra en el catálogo cuando el host lo mueve a `buceo/` y el worker lo escanea | 116-130 |
+| Comprobar X9 | `x9_seen` | Una fila por nombre de la cámara que la página "Comprobar X9" ha visto igual en el disco X9 del móvil: tamaño en el X9, SHA-256, cuándo y quién. Con el mismo nombre y tamaño, otro día no se vuelve a leer; volver a verlo igual actualiza la fila. Lo apunta el navegador del usuario del panel: no es prueba de nada en Proxmox. No apunta a `files` ni a `uploads`, y nada la borra ni la caduca | 132-141 |
 
 ### `public.db` (`src/schema_public.sql`)
 
@@ -113,6 +114,8 @@ Tres flujos separados, uno por proceso. Ninguno comparte código de identidad co
      `same-origin` (no vale `none`), `Origin` tiene que estar y coincidir con `Host`, y el
      mismo token va en la cabecera `X-CSRF-Token`. La página lo lleva en
      `<meta name="csrf-token">`.
+     Las dos de "Comprobar X9" (`/comprobar-x9/consulta` y `/comprobar-x9/visto`) usan la
+     misma, también la consulta aunque no escriba.
 5. **IP para el registro**: la última de `X-Forwarded-For`, la que añade el proxy de
    confianza (`src/panel/deps.py:102-108`).
 

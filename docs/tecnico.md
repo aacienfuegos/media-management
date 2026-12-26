@@ -27,7 +27,7 @@ Un solo paquete con cuatro puntos de entrada (`src/cli.py:7-11`, `src/cli.py:43-
 
 | Proceso | Puerto por defecto | Qué hace | Monta | Fuente |
 |---|---|---|---|---|
-| `panel` | 8002 | Administración, plantillas Jinja; subida de buceo y su limpieza periódica | `panel/`, `uploads.py` | `src/panel/app.py` |
+| `panel` | 8002 | Administración, plantillas Jinja; subida de buceo y su limpieza periódica; comprobación del X9 | `panel/`, `uploads.py`, `x9.py` | `src/panel/app.py` |
 | `api` | 8003 | `/api/v1`, solo lectura con token | `api/` | `src/api/app.py:16-37` |
 | `public` | 8001 | Página del enlace, tickets, solicitudes | `public/` | `src/public/app.py:55-90` |
 | `worker` | (no escucha) | Escaneo, manifiesto, miniaturas, papelera, ZIP | `worker.py`, `zips.py` | `src/worker.py:152-169` |
@@ -79,8 +79,16 @@ Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a 
   (`.subidas/<id>.part`), se abre con `O_NOFOLLOW` y el nombre del cliente solo se usa,
   validado con `fullmatch`, para componer `entrada-buceo/<nombre>` y su `.sha256`. Trozos
   de 1 a 16 MiB; los JSON, de 256 KiB como mucho, contados según llegan
-  (`src/panel/upload_routes.py`). El paso a la entrada es `rename_noreplace`, nunca un
+  (`src/panel/deps.py`, `read_body` y `json_body`). El paso a la entrada es `rename_noreplace`, nunca un
   `rename` que pise (`src/uploads.py`).
+- **La comprobación del X9 solo escribe en `main.db`.** Sus dos llamadas
+  (`src/panel/x9_routes.py`, `src/x9.py`) reciben nombres, tamaños y sumas, nunca
+  contenido; validan cada nombre con el patrón de la cámara anclado antes de tocar disco o
+  BD; consultan la biblioteca por el índice de nombres de `uploads._library_index`, sin
+  componer rutas con lo que manda el cliente; y solo escriben filas de `x9_seen`. No leen
+  nada del host (ni `/var/lib/buceo-entrada/sumas/`). Solo el panel las tiene
+  (`tests/test_x9.py`). El SHA-256 de los ficheros de la SD y del X9 lo calcula el
+  navegador (`src/panel/static/x9check.js`).
 - **La segunda excepción al borrado: los ficheros a medias propios.** Al fallar o
   abandonarse una subida, el panel borra `.subidas/<id>.part` y `.subidas/<id>.sha256`,
   solo por id de la tabla `uploads` y con `dir_fd`, sin recorrer la carpeta
