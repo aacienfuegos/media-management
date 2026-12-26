@@ -82,6 +82,20 @@ El paquete tiene cuatro procesos: tres web (`panel`, `api`, `public`) y el `work
   script del host (CIE-1704) para moverlo a `buceo/`. También enseña lo que espera en la
   entrada, lo que el host está comprobando y lo rechazado con su motivo
   (`src/uploads.py`, `src/panel/upload_routes.py`, `src/panel/static/upload.js`).
+- **Comprobar X9**: dice si la SD de la cámara tiene copia completa en el disco X9 del
+  móvil y en Proxmox. Se eligen los ficheros de la SD y los del X9 con dos selectores; por
+  cada clip de la SD (`DJI_..._D.MP4`, `.JPG` o `.LRF`), el navegador calcula el SHA-256 del
+  fichero del X9 y lo compara con el de la última subida terminada de ese nombre o, si no
+  la hay o es un `.LRF`, con el de la SD; y el panel dice si el nombre está en `buceo/` u
+  `originales-120fps/` (la entrada no cuenta). Lo visto igual se apunta con su tamaño y,
+  otro día, con el mismo nombre y tamaño no se vuelve a leer. La página no escribe en disco
+  ni sube nada: solo apunta en `main.db` (`src/x9.py`, `src/panel/x9_routes.py`,
+  `src/panel/static/x9check.js`, `src/panel/static/x9.js`). Regla de la SD:
+
+  > La SD de la cámara solo se formatea con todos sus clips iguales en el X9 y en Proxmox, nunca en medio
+  > de un viaje, y si hay espacio no se formatea: queda como tercera copia y para ver los vídeos de antes
+  > con la app de DJI. Formatear es decisión de Andrés, al volver y si le falta espacio. La página
+  > "Comprobar X9" no lo propone nunca: solo dice si la SD tiene copia completa en el X9 y en Proxmox.
 - **Manifiesto**: el último manifiesto generado, clip a clip, con avisos de clips sin
   fecha y nombres fuera del patrón; y la comparación con el manifiesto anterior durante
   el traspaso (`src/panel/catalog_routes.py:142-156`).
