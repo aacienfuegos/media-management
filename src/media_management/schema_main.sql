@@ -128,3 +128,14 @@ CREATE TABLE IF NOT EXISTS uploads (
     updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uploads_active_name ON uploads (name) WHERE status = 'active';
+
+-- Lo que la página "Comprobar X9" ha visto igual en el disco X9 del móvil: con el mismo
+-- nombre y tamaño, otro día no se vuelve a leer. Lo apunta el cliente; no es prueba de
+-- nada en Proxmox.
+CREATE TABLE IF NOT EXISTS x9_seen (
+    name TEXT PRIMARY KEY,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+    sha256 TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    seen_by TEXT NOT NULL
+);
