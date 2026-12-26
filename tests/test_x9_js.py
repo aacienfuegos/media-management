@@ -163,8 +163,15 @@ def test_select_keeps_only_camera_names_and_flags_repeats(tmp_path: Path) -> Non
     assert out == {"names": [MP4, JPG, LRF], "dup": [MP4], "ignored": 4}
 
 
-@pytest.mark.parametrize("name", ["x9check.js"])
+@pytest.mark.parametrize("name", ["x9.js", "x9check.js"])
 def test_client_never_writes_html_nor_talks_about_formatting(name: str) -> None:
     code = (STATIC / name).read_text()
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function", code)
     assert "formate" not in code.lower()
+
+
+def test_client_stops_on_expired_session_and_never_follows_redirects() -> None:
+    code = (STATIC / "x9.js").read_text()
+    assert code.count("fetch(") == 1 and 'redirect: "manual"' in code and 'credentials: "same-origin"' in code
+    assert 'resp.type === "opaqueredirect" || resp.status === 401 || resp.status === 403' in code
+    assert "fetch(" not in (STATIC / "x9check.js").read_text()
