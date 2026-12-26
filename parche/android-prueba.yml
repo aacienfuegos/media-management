@@ -1,0 +1,353 @@
+name: App Android (prueba)
+
+# pull_request y no pull_request_target: el código del PR corre sin secretos y con el token de
+# solo lectura. Las comprobaciones van aquí y no en scripts del repo para que el PR no las pueda
+# cambiar (.github/ tiene dueño en CODEOWNERS).
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - "android/**"
+      - ".github/workflows/android-prueba.yml"
+  push:
+    branches:
+      - develop
+    paths:
+      - "android/**"
+      - ".github/workflows/android-prueba.yml"
+
+concurrency:
+  group: android-prueba-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # El único job que ejecuta código del repo (Gradle y sus scripts). Por eso las comprobaciones
+  # del APK van en firmar-y-comprobar, en otra máquina, donde la compilación no las alcanza.
+  compilar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # En pull_request, la cabeza del PR y no el merge con develop: el APK es el del SHA que
+      # se revisa.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Wrapper de Gradle
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # Lista blanca de líneas en vez de buscar distributionUrl: una clave escapada
+      # (distribution\Url), una clave repetida o una línea continuada con \ cambian lo que lee
+      # el wrapper sin que un grep lo vea.
+      - name: Distribución de Gradle
+        run: |
+          python3 -I - <<'EOF'
+          import re, sys
+          f = "android/gradle/wrapper/gradle-wrapper.properties"
+          claves = {"distributionBase", "distributionPath", "distributionSha256Sum", "distributionUrl",
+                    "networkTimeout", "validateDistributionUrl", "zipStoreBase", "zipStorePath"}
+          valores, malos = {}, []
+          for n, linea in enumerate(open(f, "rb").read().decode("latin-1").split("\n"), 1):
+              linea = linea.removesuffix("\r")
+              if not linea.strip() or linea.startswith(("#", "!")):
+                  continue
+              m = re.fullmatch(r"([A-Za-z0-9]+)=((?:[A-Za-z0-9_./-]|\\:)*)", linea)
+              if not m or m[1] not in claves or m[1] in valores:
+                  malos.append(f"{f}:{n}: línea no permitida: {linea!r}")
+                  continue
+              valores[m[1]] = m[2].replace("\\:", ":")
+          url = valores.get("distributionUrl", "")
+          if not re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-[0-9.]+-bin\.zip", url):
+              malos.append(f"distributionUrl no permitida: {url!r}")
+          if not re.fullmatch(r"[0-9a-f]{64}", valores.get("distributionSha256Sum", "")):
+              malos.append("falta distributionSha256Sum o no es un sha256")
+          for m in malos:
+              print(m)
+          if not malos:
+              print(f"distributionUrl={url}")
+              print(f"distributionSha256Sum={valores['distributionSha256Sum']}")
+          sys.exit(1 if malos else 0)
+          EOF
+
+      # --dependency-verification=strict manda sobre gradle.properties; esto es por si acaso.
+      # Sin barras, saltos de línea ni espacios, para que dependency\.verification o una clave
+      # partida con una continuación sangrada no se escapen.
+      - name: gradle.properties sin dependency.verification
+        run: |
+          n=0
+          while IFS= read -r -d '' f; do
+            n=$((n + 1))
+            if tr -d '\\\r\n \t\f' < "$f" | grep -qiE 'dependency.*verification'; then
+              echo "$f menciona dependency.verification"
+              exit 1
+            fi
+          done < <(find android -name gradle.properties -not -path '*/build/*' -print0)
+          echo "gradle.properties revisados: $n"
+
+      # Sumideros de escritura y borrado (CA2). Los espacios y saltos de línea entre tokens no
+      # cuentan (x . delete ( pasa a ser .delete(), y las comillas invertidas de Kotlin se quitan
+      # antes de buscar (x.`delete`() también). openFileDescriptor solo vale con un primer
+      # argumento sin comas y el literal "r" como segundo; cualquier otra forma, también partida en
+      # varias líneas o como referencia, falla.
+      - name: Sumideros en android/app/src
+        run: |
+          python3 -I - <<'EOF'
+          import pathlib, re, sys
+          prohibidos = [
+              "openOutputStream", "createDocument", "renameDocument", "moveDocument",
+              "deleteDocument", "copyDocument", "removeDocument", "openAssetFileDescriptor",
+              "openTypedAssetFileDescriptor",
+              ".call(", ".insert(", ".update(", ".delete(",
+              "FileOutputStream", "RandomAccessFile", ".delete()", "Os.write", "Os.pwrite",
+              "Os.ftruncate", "Os.open", "Os.remove", "Os.rename", "Os.unlink",
+              "import android.system.Os.", "import android.system.Os as",
+          ]
+          def patron(p):
+              partes = []
+              for t in re.findall(r"\w+|[^\w\s]| ", p):
+                  if t == " ":
+                      partes.append(r"\s+")
+                  else:
+                      if partes and partes[-1] != r"\s+":
+                          partes.append(r"\s*")
+                      partes.append(re.escape(t))
+              return re.compile("".join(partes))
+          patrones = [(p, patron(p)) for p in prohibidos]
+          ofd_bueno = re.compile(r'openFileDescriptor\([^,\n]*,\s*"r"\)')
+          raiz = pathlib.Path("android/app/src")
+          ficheros = [f for f in sorted(raiz.rglob("*")) if f.is_file()]
+          fuentes = [f for f in ficheros if f.suffix in (".kt", ".java")]
+          if not fuentes:
+              print(f"no hay .kt ni .java en {raiz}: no se ha podido mirar")
+              sys.exit(1)
+          malos = []
+          for f in ficheros:
+              texto = f.read_bytes().decode("utf-8", errors="replace").replace("`", "")
+              for p, rx in patrones:
+                  for m in rx.finditer(texto):
+                      malos.append(f"{f}:{texto.count(chr(10), 0, m.start()) + 1}: {p}")
+              for m in re.finditer(r"openFileDescriptor", texto):
+                  if not ofd_bueno.match(texto, m.start()):
+                      malos.append(f"{f}:{texto.count(chr(10), 0, m.start()) + 1}: openFileDescriptor sin (<expresión>, \"r\")")
+          for m in malos:
+              print(m)
+          print(f"ficheros revisados: {len(ficheros)} ({len(fuentes)} .kt/.java)")
+          sys.exit(1 if malos else 0)
+          EOF
+
+      # Gradle solo acepta sha256 de cada dependencia. Fuera los DOCTYPE y entidades (dos
+      # lectores de XML podrían ver árboles distintos), las claves de confianza, la verificación
+      # por firma y cualquier <trust> salvo los de -sources.jar y -javadoc.jar.
+      - name: verification-metadata.xml
+        id: vm
+        run: |
+          python3 -I - <<'EOF'
+          import os, re, sys
+          import xml.etree.ElementTree as ET
+          f = "android/gradle/verification-metadata.xml"
+          if not os.path.exists(f):
+              print(f"falta {f}: se genera en el paso siguiente y el job falla")
+              open(os.environ["GITHUB_OUTPUT"], "a").write("existe=false\n")
+              sys.exit(0)
+          open(os.environ["GITHUB_OUTPUT"], "a").write("existe=true\n")
+          texto = open(f, encoding="utf-8").read()
+          if re.search(r"<!(?!--)", texto):
+              print("DOCTYPE, ENTITY o CDATA no permitidos")
+              sys.exit(1)
+          ns = "{https://schema.gradle.org/dependency-verification}"
+          raiz = ET.fromstring(texto)
+          permitidos = [{"file": r".*-javadoc[.]jar", "regex": "true"},
+                        {"file": r".*-sources[.]jar", "regex": "true"}]
+          malos, verify_metadata = [], []
+          for e in raiz.iter():
+              if e.tag.startswith("{") and not e.tag.startswith(ns):
+                  malos.append(f"espacio de nombres no permitido: {e.tag}")
+              nombre = e.tag.rsplit("}", 1)[-1]
+              if nombre == "verify-metadata":
+                  verify_metadata.append((e.text or "").strip())
+              elif nombre == "verify-signatures" and (e.text or "").strip() != "false":
+                  malos.append("verify-signatures tiene que ser false")
+              elif nombre in ("trusted-key", "trusted-keys"):
+                  malos.append(f"<{nombre}> no permitido")
+              elif nombre == "trust" and e.attrib not in permitidos:
+                  malos.append(f"<trust {e.attrib}> no permitido")
+              elif nombre == "artifact":
+                  hijos = {h.tag.rsplit("}", 1)[-1] for h in e}
+                  if hijos != {"sha256"}:
+                      malos.append(f"artefacto {e.get('name')} con {sorted(hijos)}: solo sha256")
+          if verify_metadata != ["true"]:
+              malos.append(f"verify-metadata tiene que ser true una vez: {verify_metadata}")
+          for m in malos:
+              print(m)
+          sys.exit(1 if malos else 0)
+          EOF
+
+      # Primera ejecución: genera las sumas sin verificarlas, las deja como artefacto para
+      # revisarlas y subirlas a la rama, y falla para que nunca se firme un APK sin ellas.
+      - name: Generar verification-metadata.xml
+        if: steps.vm.outputs.existe == 'false'
+        working-directory: android
+        run: ./gradlew --no-daemon --write-verification-metadata sha256 assembleRelease testReleaseUnitTest
+
+      - name: Subir verification-metadata.xml
+        if: steps.vm.outputs.existe == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-metadata
+          path: android/gradle/verification-metadata.xml
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Falta verification-metadata.xml
+        if: steps.vm.outputs.existe == 'false'
+        run: |
+          echo "Falta android/gradle/verification-metadata.xml: revisar el artefacto verification-metadata y subirlo a la rama."
+          exit 1
+
+      - name: Tests y compilación
+        working-directory: android
+        run: ./gradlew --no-daemon --dependency-verification=strict testReleaseUnitTest assembleRelease
+
+      - name: Subir el APK sin firmar
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-sin-firmar
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  # No ejecuta nada del repo: ni checkout, ni Gradle, ni scripts. Máquina nueva, así que lo que
+  # compilar escriba en GITHUB_ENV, GITHUB_PATH o BASH_ENV no llega aquí. Las build-tools van por
+  # ruta absoluta y versión fija, sin ANDROID_HOME ni PATH.
+  firmar-y-comprobar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BUILD_TOOLS: "37.0.0"
+      PAQUETE: com.aacienfuegos.buceo.prueba
+    steps:
+      - name: Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # v4.1.3 o posterior por GHSA-cxww-7g56-2vh6 (escritura fuera del directorio de destino).
+      - name: Bajar el APK sin firmar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-sin-firmar
+          path: ${{ runner.temp }}/apk-sin-firmar
+
+      - name: Un solo APK
+        run: |
+          mapfile -d '' apks < <(find "$RUNNER_TEMP/apk-sin-firmar" -name '*.apk' -print0)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "se esperaba un .apk y hay ${#apks[@]}"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/trabajo"
+          cp -- "${apks[0]}" "$RUNNER_TEMP/trabajo/sin-firmar.apk"
+
+      - name: build-tools
+        run: |
+          bt="/usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS"
+          for h in zipalign apksigner aapt2; do
+            if [ ! -x "$bt/$h" ]; then
+              echo "falta $bt/$h"
+              exit 1
+            fi
+          done
+
+      - name: Firmar con una clave desechable
+        run: |
+          bt="/usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS"
+          cd "$RUNNER_TEMP/trabajo"
+          KS_PASS=$(openssl rand -hex 24)
+          export KS_PASS
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/clave.jks" -storepass:env KS_PASS \
+            -alias prueba -keyalg RSA -keysize 3072 -validity 365 -dname "CN=buceo-prueba"
+          "$bt/zipalign" -f 4 sin-firmar.apk alineado.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/clave.jks" --ks-pass env:KS_PASS --ks-key-alias prueba \
+            --out buceo-prueba.apk alineado.apk
+          rm -f "$RUNNER_TEMP/clave.jks"
+          "$bt/apksigner" verify --verbose buceo-prueba.apk
+
+      # CA1. Toda línea que no sea el package esperado o un uses-permission de la lista falla,
+      # también un <permission> declarado o un formato de salida que no se conoce.
+      - name: Permisos, paquete y debuggable
+        run: |
+          bt="/usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS"
+          cd "$RUNNER_TEMP/trabajo"
+          "$bt/aapt2" dump permissions buceo-prueba.apk > permisos.txt
+          "$bt/aapt2" dump badging buceo-prueba.apk > badging.txt
+          "$bt/aapt2" dump xmltree --file AndroidManifest.xml buceo-prueba.apk > manifiesto.txt
+          cat permisos.txt
+          python3 -I - <<'EOF'
+          import os, re, sys
+          paquete = os.environ["PAQUETE"]
+          permitidos = {"android.permission.FOREGROUND_SERVICE",
+                        "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+                        "android.permission.POST_NOTIFICATIONS"}
+          malos, visto = [], False
+          for linea in open("permisos.txt").read().splitlines():
+              if not linea.strip():
+                  continue
+              if linea == f"package: {paquete}":
+                  visto = True
+                  continue
+              m = re.match(r"uses-permission(?:-sdk-23)?: name='([^']*)'", linea)
+              if not m or m[1] not in permitidos:
+                  malos.append(f"permisos: {linea}")
+          if not visto:
+              malos.append(f"permisos: falta la línea 'package: {paquete}'")
+          badging = open("badging.txt").read().splitlines()
+          if not any(re.match(rf"package: name='{re.escape(paquete)}'( |$)", l) for l in badging):
+              malos.append(f"badging: el paquete no es {paquete}")
+          if any(l.startswith("application-debuggable") for l in badging):
+              malos.append("badging: application-debuggable")
+          for l in open("manifiesto.txt").read().splitlines():
+              if "debuggable" in l and not l.rstrip().endswith("=false"):
+                  malos.append(f"manifiesto: {l.strip()}")
+          for m in malos:
+              print(m)
+          sys.exit(1 if malos else 0)
+          EOF
+
+      - name: sha256 del APK firmado
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          suma=$(sha256sum "$RUNNER_TEMP/trabajo/buceo-prueba.apk" | cut -d' ' -f1)
+          echo "sha256 buceo-prueba.apk: $suma (commit $HEAD_SHA)"
+          {
+            echo "### APK firmado"
+            echo
+            echo "- commit: \`$HEAD_SHA\`"
+            echo "- sha256: \`$suma\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir el APK firmado
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: buceo-prueba-apk
+          path: ${{ runner.temp }}/trabajo/buceo-prueba.apk
+          retention-days: 30
+          if-no-files-found: error
