@@ -15,7 +15,7 @@ from media_management.db import get_state, init_main, init_public, now_iso, set_
 from media_management.health import health_detail
 from media_management.logs import audit
 from media_management.panel import (
-    admin_routes, catalog_routes, links_routes, requests_routes, trash_routes, upload_routes)
+    admin_routes, catalog_routes, links_routes, requests_routes, trash_routes, upload_routes, x9_routes)
 from media_management.panel.deps import (
     CsrfUser, MainDb, PublicDb, User, client_ip, identity, render, roots_of, settings_of)
 from media_management.roots import load_roots, media_problem
@@ -121,4 +121,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(requests_routes.router)
     app.include_router(trash_routes.router)
     app.include_router(upload_routes.router)
+    app.include_router(x9_routes.router)
     return app

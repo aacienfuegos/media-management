@@ -4,15 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from media_management import uploads
-from media_management.panel.deps import CsrfHeaderUser, MainDb, User, client_ip, render, roots_of, settings_of
+from media_management.panel.deps import (
+    MAX_SIZE, CsrfHeaderUser, MainDb, User, client_ip, json_body, read_body, render, roots_of, settings_of)
 
 router = APIRouter()
-
-JSON_MAX = 256 * 1024
-MAX_SIZE = 2**50
 
 
 class FileIn(BaseModel):
@@ -31,25 +29,6 @@ class CreateIn(BaseModel):
 
 class CompleteIn(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
-async def _read_body(request: Request, limit: int) -> bytes:
-    """El cuerpo contando bytes según llegan, sin fiarse de Content-Length:
-    `request.body()` lo acumularía entero antes de poder medirlo."""
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > limit:
-            raise HTTPException(413, f"el cuerpo pasa de {limit} bytes")
-    return bytes(body)
-
-
-async def _json[M: BaseModel](request: Request, model: type[M]) -> M:
-    body = await _read_body(request, JSON_MAX)
-    try:
-        return model.model_validate_json(body)
-    except ValidationError as e:
-        raise HTTPException(422, "cuerpo no válido") from e
 
 
 def _error(e: uploads.UploadError) -> JSONResponse:
@@ -77,7 +56,7 @@ async def inbox(request: Request, user: User) -> JSONResponse:
 
 @router.post("/subir/inventario")
 async def inventory(request: Request, user: CsrfHeaderUser, conn: MainDb) -> JSONResponse:
-    data = await _json(request, InventoryIn)
+    data = await json_body(request, InventoryIn)
     try:
         result = await uploads.inventory(conn, settings_of(request), roots_of(request),
                                          [(f.name, f.size) for f in data.files])
@@ -88,7 +67,7 @@ async def inventory(request: Request, user: CsrfHeaderUser, conn: MainDb) -> JSO
 
 @router.post("/subir/crear")
 async def create(request: Request, user: CsrfHeaderUser, conn: MainDb) -> JSONResponse:
-    data = await _json(request, CreateIn)
+    data = await json_body(request, CreateIn)
     try:
         result = await uploads.create(conn, settings_of(request), roots_of(request), data.name, data.size,
                                       user, client_ip(request))
@@ -105,7 +84,7 @@ async def chunk(request: Request, upload_id: str, user: CsrfHeaderUser, conn: Ma
     try:
         limit = await uploads.check_chunk(conn, settings, roots_of(request), upload_id, offset)
         try:
-            data = await _read_body(request, limit)
+            data = await read_body(request, limit)
         except HTTPException as e:
             return JSONResponse({"error": e.detail, "received": offset}, status_code=e.status_code)
         if not data:
@@ -119,7 +98,7 @@ async def chunk(request: Request, upload_id: str, user: CsrfHeaderUser, conn: Ma
 @router.post("/subir/{upload_id}/terminar")
 async def complete(request: Request, upload_id: str, user: CsrfHeaderUser, conn: MainDb) -> JSONResponse:
     _check_id(upload_id)
-    data = await _json(request, CompleteIn)
+    data = await json_body(request, CompleteIn)
     try:
         await uploads.complete(conn, settings_of(request), roots_of(request), upload_id, data.sha256,
                                user, client_ip(request))

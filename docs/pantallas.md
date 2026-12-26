@@ -21,7 +21,8 @@ Todas las páginas extienden `base.html`:
   (`base.html:18-20`).
 - **Pestañas**: Biblioteca (`/library`), Enlaces (`/links`), Solicitudes (`/requests`) y
   Papelera (`/trash`) (`base.html:19-24`).
-- **Menú "Más"**: Subir buceo (`/subir`), Manifiesto (`/manifest`), Tokens API (`/tokens`), Registro (`/audit`),
+- **Menú "Más"**: Subir buceo (`/subir`), Comprobar X9 (`/comprobar-x9`), Manifiesto (`/manifest`),
+  Tokens API (`/tokens`), Registro (`/audit`),
   botón de atajos de teclado, selector de tema Sistema/Claro/Oscuro y el usuario de la
   sesión (`base.html:25-39`). El menú se cierra al pulsar fuera
   (`src/panel/static/panel.js:227-231`).
@@ -73,6 +74,7 @@ No se disparan mientras se escribe en un campo, salvo `Esc`, ni con `Ctrl`, `Cmd
 | `/trash` | Papelera | Pestaña, `g p` | `src/panel/trash_routes.py:97-101`, `trash.html` |
 | `/subir` | Subir buceo | Menú "Más", tarjeta de Inicio | `src/panel/upload_routes.py`, `upload.html` |
 | `/subir/entrada` | (JSON, no pantalla) | Recarga de las listas de la entrada al acabar una tanda | `src/panel/upload_routes.py` |
+| `/comprobar-x9` | Comprobar X9 | Menú "Más" | `src/panel/x9_routes.py`, `comprobar_x9.html` |
 | `/manifest` | Manifiesto | Menú "Más", fila de Inicio | `src/panel/catalog_routes.py:142-148`, `manifest.html` |
 | `/manifest/compare` | Comparación | "ver" en Inicio (`home.html:66`) | `src/panel/catalog_routes.py:151-156`, `compare.html` |
 | `/tokens` | Tokens API | Menú "Más" | `src/panel/admin_routes.py:16-20`, `tokens.html` |
@@ -294,6 +296,55 @@ Peticiones del JavaScript (todas con el CSRF por cabecera, cuerpo JSON salvo el 
 | `/subir/crear` | Crea la subida o devuelve la que está a medias con ese nombre y tamaño | 200 `{upload_id, received}`; 409 si ya está; 422 nombre no válido; 507 no cabe; 503 |
 | `/subir/{id}/trozo?offset=N` | Añade un trozo de hasta 16 MiB | 200 `{received}`; 409 con el desplazamiento real; 413; 507; 404 |
 | `/subir/{id}/terminar` | Comprueba tamaño y SHA-256 y pasa a la entrada | 200; 409 si faltan bytes o ya está; 422 si el hash no coincide |
+
+### Comprobar X9 (`/comprobar-x9`)
+
+Comprueba que lo de la SD de la cámara está igual en el disco X9 del móvil y dice si está en
+Proxmox (`comprobar_x9.html`, `src/panel/static/x9check.js`, `src/panel/static/x9.js`,
+`src/panel/x9_routes.py`, `src/x9.py`). Necesita JavaScript (`<noscript>` lo dice). No
+escribe en disco ni sube nada; nunca habla de formatear la SD.
+
+Estados de la página:
+
+- **Siempre**: aviso fijo "Antes de comprobar: Ajustes > Almacenamiento > X9 > Expulsar,
+  desenchúfalo y vuelve a enchufarlo. Si no, el móvil puede leer su copia en caché y no el
+  disco." y un plegable "Cómo copiar y comprobar" con los pasos del viaje.
+- **No disponible**: sin el centinela o sin una raíz, un aviso con el motivo y sin
+  selectores.
+- **Elegir**: dos selectores múltiples sin `accept` (Android escondería los `.LRF`, sin
+  tipo MIME conocido), "Ficheros de la SD (`DCIM/DJI_…`)" y "Ficheros del X9
+  (`video/buceo/`)", cada uno con "N ficheros de la cámara, M ignorados". Solo se tratan
+  los nombres `DJI_<14 dígitos>_<4 dígitos>_D.MP4`, `.JPG` o `.LRF`. "Comprobar" se activa
+  con algo elegido en los dos.
+- **Comprobando**: una fila por fichero de la SD, en orden de nombre, con tamaño, columna
+  "X9" y columna "Proxmox", una barra por fichero y otra con los bytes que hay que leer. Lee
+  un fichero cada vez, primero el del X9. "X9": "Comprobando… (X %)", "Igual", "Igual
+  (comprobado el dd/mm/aaaa)", "Distinto", "Falta", "Nombre repetido en lo elegido" o "No
+  se ha podido leer el fichero". "Proxmox": "En buceo/", "En originales-120fps/", "No" o
+  "No aplica (LRF)". Fila verde con las dos bien, ámbar si solo falta Proxmox y roja si el
+  X9 es distinto o falta.
+- **Qué se lee**: nada si falta en el X9, si el nombre se repite o si los tamaños
+  difieren (sale "Distinto"); nada si ya se vio igual con ese tamaño en el X9; solo el del
+  X9 si hay una subida terminada de ese nombre (se compara con su SHA-256); el del X9 y el
+  de la SD si no la hay o si es un `.LRF`.
+- **Resumen**: "La SD tiene copia completa en el X9 y en Proxmox" (verde) solo si todos los
+  `.MP4` y `.JPG` de la SD están iguales en el X9 y en `buceo/` u `originales-120fps/`. Si
+  no, en ámbar, "Falta o es distinto en el X9" y "No está en Proxmox"; aparte, "LRF
+  distintos o que faltan en el X9 (no cuentan)", que no cambia el resumen. Sin ningún
+  `.MP4` ni `.JPG` de la SD, "No has elegido ningún clip de la SD".
+- **Sesión caducada**: el mismo aviso que en Subir buceo y no sale ninguna petición más.
+- **Error de red o del panel**: aviso con el mensaje y la comprobación se para, sin
+  reintentos; lo ya apuntado se queda.
+- **Wake Lock**: como en Subir buceo, con el aviso "Deja la pantalla encendida mientras
+  comprueba".
+
+Peticiones del JavaScript (las dos con el CSRF por cabecera y cuerpo JSON de hasta 256 KiB
+y 1000 nombres; un nombre fuera del patrón da 422 a toda la petición):
+
+| POST | Qué hace | Respuestas |
+|---|---|---|
+| `/comprobar-x9/consulta` | Por nombre, el SHA-256 de la última subida terminada, si está en `buceo/` u `originales-120fps/` y lo apuntado como visto | 200 `{files: {<nombre>: {uploaded_sha256, library, seen}}}`; 422; 503 si no está disponible |
+| `/comprobar-x9/visto` | Apunta en `x9_seen` lo visto igual (nombre, tamaño en el X9, SHA-256) con la fecha y el usuario | 200 `{recorded}`; 422 |
 
 ### Manifiesto (`/manifest`) y Comparación (`/manifest/compare`)
 
