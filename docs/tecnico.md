@@ -19,7 +19,7 @@ los dos: los resume y remite a ellos.
 | Contenedor | Una imagen con UID 10001 y las actualizaciones de seguridad de Debian aplicadas al construir; `compose.yaml` sustituye el UID por `APP_UID`/`APP_GID` | `Dockerfile:14,17,21`, `compose.yaml:9` |
 | Delante del público | nginx, que sirve los bytes con `X-Accel-Redirect` | `src/public/routes.py:236-239`, `deploy/nginx/share.conf.template:67-82` |
 | Tipos | mypy estricto sobre `src/` | `pyproject.toml`, `[tool.mypy]` |
-| Tests | pytest, con marcas `local` (datos reales fuera del repo) y `docker` | `pyproject.toml`, `[tool.pytest.ini_options]` |
+| Tests | pytest, con marcas `local` (datos reales fuera del repo), `docker` y `e2e` (navegador con Playwright contra el modo demo, en `e2e/`, fuera de `testpaths`) | `pyproject.toml`, `[tool.pytest.ini_options]`; `e2e/conftest.py` |
 
 ## Procesos
 
@@ -107,8 +107,9 @@ Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a 
 De ejecución (`pyproject.toml`, `dependencies`): `fastapi`, `uvicorn`, `jinja2`,
 `pydantic-settings`, `aiosqlite`, `httpx` (Jellyfin y ntfy), `argon2-cffi` (contraseñas de
 enlaces) y `python-multipart` (formularios del panel). De desarrollo
-(`[dependency-groups]`): `pytest`, `pip-audit` y `mypy`. Las versiones exactas están en
-`uv.lock`.
+(`[dependency-groups]`): `pytest`, `pip-audit`, `mypy`, `playwright` y `pytest-playwright`
+(las dos últimas con `==`, para las pruebas de navegador de `e2e/`). Las versiones exactas
+están en `uv.lock`. La imagen instala con `--no-dev` y no lleva ninguna de desarrollo.
 
 ## Servicios externos
 
@@ -140,7 +141,17 @@ Dos workflows, con el mismo gate del lock como primer paso:
   `uv sync --frozen`, `mypy` y `pytest -q` (con `-rs` desde `pyproject.toml`, para que la
   salida liste los tests saltados). Es el check obligatorio del ruleset de `develop`.
   Entre los tests, `tests/test_upload_js.py` prueba `sha256.js` con `node` y falla en la
-  CI si no lo hay.
+  CI si no lo hay. Después, las pruebas de navegador: instala Chromium con el CLI de
+  `playwright` del lock (`playwright install --with-deps chromium`), arranca el modo demo
+  (`./demo.sh up -d --build`), espera a `/healthz`, al panel y a la página pública, y corre
+  `pytest e2e -m e2e` con Chromium sin cabeza. El arranque lleva `API_RATE=600r/m` y
+  `UPLOAD_MIN_FREE_GB=1` solo ahí: las pruebas hacen desde una misma IP más peticiones a
+  `/api/` que los 30 r/m de siempre, y el runner no tiene los 200 GB libres que pide la
+  subida. Si alguna prueba falla, sube el artefacto `e2e-fallos` (traza y captura de las
+  que fallan, 14 días) y saca `./demo.sh logs`; con todo en verde no sube nada. El job
+  tiene `timeout-minutes: 30`. Las pruebas cortan toda petición del navegador a un host
+  que no sea `127.0.0.1` ni `localhost` y fallan si hay alguna, o si una página lanza un
+  error de JavaScript (`e2e/conftest.py`).
 - `.github/workflows/image.yml`, en cada push a `develop` y `main`:
   1. `checks`: el gate del lock, `uv sync --frozen`, `mypy`, `pytest -q` y `pip-audit`.
   2. `demo`: arranca el modo demo, exige los cuatro chequeos de `/healthz` en verde, que el

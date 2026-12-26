@@ -19,6 +19,7 @@ jobs:
   checks:
     name: Checks del PR
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,3 +92,46 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
+
+      # Las pruebas de navegador van después de los dos gates: el CLI de playwright es el
+      # del lockfile ya auditado. Chromium lo baja ese CLI, con la versión que fija el paquete.
+      - name: Chromium de Playwright
+        run: uv run playwright install --with-deps chromium
+
+      # API_RATE y UPLOAD_MIN_FREE_GB solo aquí: las pruebas hacen desde una misma IP más
+      # peticiones a /api/ que los 30 r/m de siempre, y el runner no tiene los 200 GB libres
+      # que pide la subida. En local y en staging siguen los valores de compose.yaml.
+      - name: Arrancar el modo demo
+        env:
+          API_RATE: 600r/m
+          UPLOAD_MIN_FREE_GB: "1"
+        run: ./demo.sh up -d --build
+
+      - name: Esperar al demo
+        run: |
+          for _ in $(seq 60); do
+            curl -fsS -o /dev/null http://127.0.0.1:8003/healthz && break
+            sleep 2
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8003/healthz
+          curl -fsS -o /dev/null http://127.0.0.1:8002/
+          curl -fsS -o /dev/null http://localhost:8080/
+
+      - name: Pruebas de navegador
+        id: e2e
+        run: >-
+          uv run pytest e2e -m e2e --browser chromium --tracing retain-on-failure
+          --screenshot only-on-failure --video off --output test-results
+
+      - name: Trazas de las pruebas que fallan
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-fallos
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Logs del demo
+        if: failure()
+        run: ./demo.sh logs

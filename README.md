@@ -127,6 +127,30 @@ sin trozos nuevos tras los que se borra una subida a medias, 7 por defecto). En
 `tests/test_upload_js.py` necesita `node` para probar el SHA-256 del navegador: en local
 se salta sin él y en la CI falla.
 
+### Pruebas de navegador
+
+`e2e/` tiene pruebas con Playwright contra el modo demo: el panel, los tres tipos de
+enlace, revocar, la papelera, el renombrado, la subida de buceo y el ancho de móvil.
+`uv run pytest` no las recoge; se lanzan con el demo levantado:
+
+```sh
+./demo.sh up -d
+uv run playwright install chromium     # una vez; en Linux, --with-deps si faltan librerías
+uv run pytest e2e -m e2e --browser chromium --tracing retain-on-failure \
+    --screenshot only-on-failure --video off --output test-results
+```
+
+Prueban contra `http://127.0.0.1:8002` y escriben en `demo-data/media` (variables
+`E2E_PANEL_URL` y `E2E_MEDIA_DIR`), y se niegan a arrancar si el panel no está en
+`127.0.0.1` o `localhost` o si la media no tiene el `.demo-root` del demo. Cada prueba
+copia sus propios ficheros a `demo-data/media/send/` y crea sus enlaces, y la de la subida
+crea `demo-data/media/entrada-buceo/` y `demo-data/media/.subidas/`, que la siembra del
+demo no trae. No borran nada: `./demo.sh reset` lo limpia todo. La subida necesita que
+queden libres los GB de `UPLOAD_MIN_FREE_GB` (200 por defecto). La CI arranca el demo con
+`UPLOAD_MIN_FREE_GB=1 API_RATE=600r/m ./demo.sh up -d --build`, y en local se puede hacer
+igual; sin esas dos variables siguen los valores de `compose.yaml`. Las trazas de las que
+fallan quedan en `test-results/` (`uv run playwright show-trace <zip>`).
+
 ## Despliegue
 
 Imagen en `ghcr.io` construida por la Action en cada push a `develop` (`staging`) y

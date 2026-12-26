@@ -22,6 +22,8 @@ dev = [
     "pytest",
     "pip-audit",
     "mypy",
+    "playwright==1.66.0",
+    "pytest-playwright==0.10.0",
 ]
 
 [build-system]
@@ -40,6 +42,7 @@ filterwarnings = ["ignore::DeprecationWarning:starlette.testclient", "ignore:Usi
 markers = [
     "local: prueba contra datos reales de fixtures/local (se salta si no están)",
     "docker: necesita Docker",
+    "e2e: prueba de navegador contra el modo demo levantado (./demo.sh up -d)",
 ]
 
 [tool.mypy]
