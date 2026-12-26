@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Comprobar X9{% endblock %}
+{% block head %}
+<meta name="csrf-token" content="{{ csrf }}">
+<script src="/static/sha256.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Comprobar X9</h1></div>
+
+<div class="banner warn" id="x9-eject"><strong>Antes de comprobar:</strong> Ajustes &gt; Almacenamiento &gt; X9 &gt; Expulsar, desenchúfalo y vuelve a enchufarlo. Si no, el móvil puede leer su copia en caché y no el disco.</div>
+
+{% if problem %}
+<div class="banner bad" id="x9-unavailable"><strong>La comprobación no está disponible:</strong> {{ problem }}.</div>
+{% endif %}
+
+<details class="panel" id="x9-steps">
+  <summary>Cómo copiar y comprobar</summary>
+  <ol>
+    <li>Enchufa la SD (en su lector) y el X9 al móvil.</li>
+    <li>En Archivos: SD &gt; <code>DCIM</code> &gt; <code>DJI_001</code> (y cada <code>DJI_*</code> que haya) &gt; seleccionar todo &gt; Copiar &gt; X9 &gt; <code>video</code> &gt; <code>buceo</code> &gt; Pegar. Si pregunta por ficheros que ya están, <strong>Omitir</strong> (nunca Reemplazar).</li>
+    <li>Cuando acabe: Ajustes &gt; Almacenamiento &gt; X9 &gt; <strong>Expulsar</strong>. Desenchúfalo y vuelve a enchufarlo.</li>
+    <li>Si hay conexión, sube lo de hoy desde la SD en el panel (Subir buceo), como ya haces.</li>
+    <li>Panel &gt; Comprobar X9: elige los ficheros de <code>DCIM/DJI_*</code> de la SD y los de <code>video/buceo/</code> del X9, y espera al resultado con la pantalla encendida.</li>
+  </ol>
+</details>
+
+{% if not problem %}
+<noscript><div class="banner warn">Esta página necesita JavaScript para comprobar.</div></noscript>
+<section class="panel js-only" id="x9" aria-labelledby="x9-title">
+  <h2 id="x9-title">Elegir ficheros</h2>
+  <p class="hint">Solo se tratan los clips de la cámara (<code>DJI_…_D.MP4</code>, <code>.JPG</code> o <code>.LRF</code>). Elegir no lee nada: se lee al pulsar "Comprobar".</p>
+  <label for="x9-sd">Ficheros de la SD (<code>DCIM/DJI_…</code>)</label>
+  <input type="file" id="x9-sd" multiple>
+  <p class="hint" id="x9-sd-count"></p>
+  <label for="x9-x9">Ficheros del X9 (<code>video/buceo/</code>)</label>
+  <input type="file" id="x9-x9" multiple>
+  <p class="hint" id="x9-x9-count"></p>
+  <button type="button" class="primary" id="x9-start" disabled>Comprobar</button>
+  <div class="banner bad" id="x9-session" role="alert" hidden>La sesión ha caducado: recarga la página, vuelve a entrar y elige los mismos ficheros para seguir.</div>
+  <div class="banner bad" id="x9-error" role="alert" hidden></div>
+  <div class="banner warn" id="x9-wakelock" hidden>Deja la pantalla encendida mientras comprueba.</div>
+  <p id="x9-status" role="status" aria-live="polite"></p>
+  <div id="x9-summary" role="status" aria-live="polite"></div>
+  <div class="table-wrap" id="x9-table-wrap" hidden>
+    <table class="upload-table">
+      <thead><tr><th>Fichero</th><th class="num">Tamaño</th><th>X9</th><th>Proxmox</th></tr></thead>
+      <tbody id="x9-rows"></tbody>
+    </table>
+  </div>
+  <div class="upload-total" id="x9-total" hidden>
+    <span>Total</span> <progress id="x9-total-bar" max="1" value="0"></progress> <span id="x9-total-text"></span>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

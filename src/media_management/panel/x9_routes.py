@@ -4,12 +4,12 @@ llevan el CSRF por cabecera, también la consulta, aunque no escriba."""
 from typing import Annotated
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from media_management import x9
 from media_management.panel.deps import (
-    MAX_SIZE, CsrfHeaderUser, MainDb, json_body, roots_of, settings_of)
+    MAX_SIZE, CsrfHeaderUser, MainDb, User, json_body, render, roots_of, settings_of)
 from media_management.roots import media_problem
 
 router = APIRouter()
@@ -29,6 +29,11 @@ class SeenFile(BaseModel):
 
 class SeenIn(BaseModel):
     files: list[SeenFile] = Field(min_length=1, max_length=x9.MAX_NAMES)
+
+
+@router.get("/comprobar-x9")
+async def page(request: Request, user: User) -> Response:
+    return render(request, user, "comprobar_x9.html", problem=media_problem(settings_of(request), roots_of(request)))
 
 
 @router.post("/comprobar-x9/consulta")
