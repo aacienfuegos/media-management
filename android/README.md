@@ -83,7 +83,8 @@ Si cambia una dependencia (también la versión del plugin de Android), hay que 
 - `settings.gradle.kts`: los repositorios, fijados aquí (Google solo para `com.android`, `androidx`
   y `com.google`).
 - `app/src/main/java/.../Carpetas.kt`: qué carpeta vale para cada botón, con su test en `app/src/test/`.
-- `Lecturas.kt`: recorrer el árbol y sumar un fichero, en solo lectura.
+- `Lecturas.kt`: recorrer el árbol y sumar un fichero, en solo lectura. El texto que compara las
+  sumas tiene su test.
 - `ServicioSuma.kt`: el servicio en primer plano de tipo `dataSync`.
 - `MainActivity.kt`: la pantalla y el texto del resultado.
 - Sin librerías: solo la biblioteca estándar de Kotlin y el plugin de Android. JUnit solo para el test.

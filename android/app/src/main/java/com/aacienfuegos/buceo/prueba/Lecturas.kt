@@ -107,7 +107,7 @@ fun descripcion(e: Throwable): String = "${e.javaClass.simpleName}: ${e.message}
 
 fun lineaSuma(titulo: String, suma: Suma, primera: String?): String {
     val comparacion = when (primera) {
-        null -> "sin primera lectura con la que comparar"
+        null, "" -> "sin primera lectura con la que comparar"
         suma.sha256 -> "coincide con la primera"
         else -> "NO coincide con la primera"
     }

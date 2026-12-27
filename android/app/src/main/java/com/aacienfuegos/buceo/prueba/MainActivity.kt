@@ -209,12 +209,10 @@ class MainActivity : Activity() {
             "  ${ahora()}",
             "  Fichero: ${mayor.nombre} (${decimal(mayor.bytes / 1e6, 0)} MB), lecturas de 4 MiB",
         )
-        fun lectura(titulo: String) {
+        fun lectura(titulo: String, esPrimera: Boolean) {
             val linea = try {
                 val suma = sumarFichero(contentResolver, mayor.uri, progreso(titulo, mayor.bytes))
-                if (resultados.leer(Resultados.PRIMERA).isNullOrEmpty()) {
-                    resultados.guardarYa(Resultados.PRIMERA, suma.sha256)
-                }
+                if (esPrimera) resultados.guardarYa(Resultados.PRIMERA, suma.sha256)
                 lineaSuma(titulo, suma, resultados.leer(Resultados.PRIMERA))
             } catch (e: Exception) {
                 "$titulo: error (${descripcion(e)})"
@@ -222,8 +220,8 @@ class MainActivity : Activity() {
             lineas += "  $linea"
             resultados.guardar(Resultados.SUMAS, lineas.joinToString("\n"))
         }
-        lectura("1. primera lectura")
-        lectura("2. segunda lectura, enseguida")
+        lectura("1. primera lectura", esPrimera = true)
+        lectura("2. segunda lectura, enseguida", esPrimera = false)
     }
 
     private fun releer() = enSegundoPlano("Releyendo") {
