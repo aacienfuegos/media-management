@@ -96,6 +96,8 @@ class MainActivity : Activity() {
     // --- Carpetas --------------------------------------------------------------------------
 
     private fun elegir(disco: Disco) {
+        // Una lectura a medias guardaría su suma como la primera de la carpeta nueva.
+        if (hayLecturaEnMarcha()) return
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         startActivityForResult(intent, PEDIR_CARPETA + disco.ordinal)
@@ -131,10 +133,13 @@ class MainActivity : Activity() {
                     mensaje("${disco.etiqueta}: no se ha podido guardar el permiso (${descripcion(e)})")
                     return
                 }
+                val anterior = resultados.leer(Resultados.claveUri(disco))
                 resultados.guardar(Resultados.claveUri(disco), uri.toString())
-                if (disco == Disco.X9) {
+                // Al volver a elegir la misma carpeta se conserva con qué comparar la relectura.
+                if (disco == Disco.X9 && uri.toString() != anterior) {
                     resultados.guardar(Resultados.MAYOR_URI, "")
                     resultados.guardar(Resultados.MAYOR_NOMBRE, "")
+                    resultados.guardar(Resultados.PRIMERA, "")
                 }
                 mensaje("${disco.etiqueta}: carpeta aceptada ($documentId)")
                 comprobarPermisos()

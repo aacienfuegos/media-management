@@ -32,7 +32,7 @@ cualquier otro permiso. Las carpetas se guardan solo con permiso de lectura.
   de las dos carpetas y resultados.
 
 Las lecturas van de una en una: mientras hay una en marcha, también la de la pantalla apagada, los
-demás botones que leen avisan y no hacen nada.
+demás botones, salvo **Copiar resultado**, avisan y no hacen nada.
 
 Los resultados se guardan en las preferencias de la app y siguen ahí después de reiniciar.
 
@@ -53,7 +53,8 @@ dice qué código lleva.
 1. Abre la app con la SD y el X9 enchufados. Elige las dos carpetas.
 2. Pulsa **Listar** y después **Sumar**, y espera a que terminen.
 3. Expulsa los dos discos en Android, desenchúfalos y vuelve a enchufarlos. Pulsa **Releer tras
-   volver a enchufar** y espera a que termine.
+   volver a enchufar** y espera a que termine. Si da error de permiso, vuelve a elegir la carpeta
+   `video` y repítelo: la primera suma se conserva.
 4. Pulsa **Sumar con la pantalla apagada**, acepta las notificaciones y apaga la pantalla hasta que
    termine (la notificación lo dice al encender).
 5. Reinicia el móvil y abre la app: el apartado "Carpetas" dice si los permisos siguen vivos.
