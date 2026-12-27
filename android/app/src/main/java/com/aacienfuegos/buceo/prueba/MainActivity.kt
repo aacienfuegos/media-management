@@ -324,7 +324,10 @@ class MainActivity : Activity() {
     }
 
     private fun pintar() {
-        if (::texto.isInitialized) texto.text = informe()
+        if (!::texto.isInitialized) return
+        texto.text = informe()
+        // Si el móvil se duerme a mitad de una lectura, los MB/s salen bajos.
+        texto.keepScreenOn = ocupado
     }
 
     private fun informe(): String {
