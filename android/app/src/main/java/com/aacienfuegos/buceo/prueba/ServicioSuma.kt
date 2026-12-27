@@ -54,6 +54,8 @@ class ServicioSuma : Service() {
             val fichero = mayorDelX9(Uri.parse(arbol))
             var ultimo = 0L
             val suma = sumarFichero(contentResolver, fichero.uri) { total ->
+                // Si Android ha parado el servicio, el hilo deja de leer: el X9 queda libre.
+                if (terminado) throw IllegalStateException("servicio parado")
                 val t = SystemClock.elapsedRealtime()
                 if (t - ultimo >= 2000) {
                     ultimo = t

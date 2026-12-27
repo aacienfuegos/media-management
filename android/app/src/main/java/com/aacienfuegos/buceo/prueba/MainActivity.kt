@@ -252,11 +252,15 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Los botones y el servicio leen el mismo disco: a la vez, sus MB/s no valdrían. */
+    private fun hayLecturaEnMarcha(): Boolean {
+        if (!ocupado && !ServicioSuma.enMarcha) return false
+        Toast.makeText(this, "Hay una lectura en marcha: espera a que termine", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
     private fun enSegundoPlano(que: String, tarea: () -> Unit) {
-        if (ocupado) {
-            Toast.makeText(this, "Hay una operación en marcha", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (hayLecturaEnMarcha()) return
         ocupado = true
         resultados.guardar(Resultados.PROGRESO, "$que...")
         trabajo.execute {
@@ -293,11 +297,10 @@ class MainActivity : Activity() {
     }
 
     private fun arrancarServicio() {
-        if (ServicioSuma.enMarcha) {
-            Toast.makeText(this, "La suma con la pantalla apagada ya está en marcha", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (hayLecturaEnMarcha()) return
         startForegroundService(Intent(this, ServicioSuma::class.java))
+        // Ya, sin esperar a onStartCommand: hasta entonces otro botón podría empezar a leer.
+        ServicioSuma.enMarcha = true
         Toast.makeText(this, "Suma en marcha: apaga la pantalla", Toast.LENGTH_LONG).show()
     }
 
