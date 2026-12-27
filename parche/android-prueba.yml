@@ -153,9 +153,7 @@ jobs:
                   enlaces.add(e.split("\t", 1)[1])
           raiz = pathlib.Path("android/app/src")
           ficheros = {f for f in raiz.rglob("*") if f.is_file() or f.is_symlink()}
-          for f in git("ls-files", "-z", "--", "*.kt", "*.java"):
-              if "build" not in pathlib.PurePosixPath(f).parts:
-                  ficheros.add(pathlib.Path(f))
+          ficheros |= {pathlib.Path(f) for f in git("ls-files", "-z", "--", "*.kt", "*.java")}
           enlaces |= {str(f) for f in ficheros if f.is_symlink()}
           if enlaces:
               for e in sorted(enlaces):
