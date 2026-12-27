@@ -170,7 +170,10 @@ Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso
      etiqueta `staging` (`develop`) o `latest` (`main`). La etapa final (`runtime`) aplica
      las actualizaciones de seguridad de Debian y no sale de la caché
      (`no-cache-filters: runtime`), porque la base de Docker tarda días en recogerlas; la
-     etapa `build` sí sale de caché.
+     etapa `build` sí sale de caché. La imagen lleva la etiqueta
+     `com.acienfuegos.migraciones`, el sha256 de la salida de
+     `sha256sum src/media_management/schema_*.sql`: si cambia entre dos imágenes, ha cambiado
+     el esquema.
 
   Solo en `main`, además:
   - `promover`, detrás de `checks` y `demo` y sin `checkout`: si `hotfix.yml` ya probó una imagen
@@ -184,8 +187,18 @@ Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso
     queda en rojo y no se construye nada.
   - `probar`, detrás de `build`: prueba por su digest la imagen que se acaba de construir, con
     `.github/actions/probar-imagen`.
-  - `atestar` espera a que la imagen esté promovida o a que `probar` pase, así que una imagen
-    sin probar no llega a tener la atestación de producción.
+  - `atestar`: firma con `actions/attest` el digest que ha quedado en `latest`, el promovido o el
+    que ha dado el `docker push`, y sube la atestación a GitHub y a `ghcr.io`. Si la imagen es
+    construida, espera a que `probar` pase: sin probar no llega a tener atestación de producción.
+    Es el único trabajo de este workflow con `id-token: write` y no lleva `checkout` ni ejecuta
+    nada del repo o de la imagen. Para comprobar un digest antes de desplegarlo:
+
+    ```bash
+    gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
+      --repo aacienfuegos/media-management \
+      --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
+      --source-ref refs/heads/main
+    ```
 - `.github/workflows/hotfix.yml` (`Imagen del hotfix`), en los PR a `main` desde una rama
   `hotfix/*` de este repo y por `workflow_dispatch`. No es un check obligatorio. Cuándo se usa,
   en [`CLAUDE.md`](../CLAUDE.md), "Hotfix". Tres trabajos, separados por permisos:
