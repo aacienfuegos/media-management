@@ -5,8 +5,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.system.Os
-import android.system.OsConstants
 import java.io.FileInputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
@@ -75,18 +73,11 @@ fun recorrer(cr: ContentResolver, arbol: Uri): Listado {
     return Listado(ficheros, carpetas, bytes, segundos, mayor)
 }
 
-/**
- * SHA-256 del fichero, en lecturas de 4 MiB a través de un DigestInputStream. Con
- * [vaciarCache], antes de leer pide al núcleo que suelte las páginas del fichero de la caché
- * (posix_fadvise DONTNEED sobre el mismo descriptor de solo lectura).
- */
-fun sumarFichero(cr: ContentResolver, uri: Uri, vaciarCache: Boolean, progreso: (Long) -> Unit): Suma {
+/** SHA-256 del fichero, en lecturas de 4 MiB a través de un DigestInputStream. */
+fun sumarFichero(cr: ContentResolver, uri: Uri, progreso: (Long) -> Unit): Suma {
     val pfd = cr.openFileDescriptor(uri, "r")
         ?: throw IllegalStateException("no se ha podido abrir el fichero")
     pfd.use {
-        if (vaciarCache) {
-            Os.posix_fadvise(pfd.fileDescriptor, 0, 0, OsConstants.POSIX_FADV_DONTNEED)
-        }
         val inicio = SystemClock.elapsedRealtimeNanos()
         val md = MessageDigest.getInstance("SHA-256")
         // Sin cerrar el FileInputStream: el descriptor es del ParcelFileDescriptor, que lo

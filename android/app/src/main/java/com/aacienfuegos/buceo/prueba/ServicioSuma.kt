@@ -53,7 +53,7 @@ class ServicioSuma : Service() {
                 ?: throw IllegalStateException("no hay carpeta del X9 elegida")
             val fichero = mayorDelX9(Uri.parse(arbol))
             var ultimo = 0L
-            val suma = sumarFichero(contentResolver, fichero.uri, false) { total ->
+            val suma = sumarFichero(contentResolver, fichero.uri) { total ->
                 val t = SystemClock.elapsedRealtime()
                 if (t - ultimo >= 2000) {
                     ultimo = t

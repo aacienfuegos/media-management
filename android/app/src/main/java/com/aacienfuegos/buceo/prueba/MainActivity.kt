@@ -209,9 +209,9 @@ class MainActivity : Activity() {
             "  ${ahora()}",
             "  Fichero: ${mayor.nombre} (${decimal(mayor.bytes / 1e6, 0)} MB), lecturas de 4 MiB",
         )
-        fun lectura(titulo: String, vaciarCache: Boolean) {
+        fun lectura(titulo: String) {
             val linea = try {
-                val suma = sumarFichero(contentResolver, mayor.uri, vaciarCache, progreso(titulo, mayor.bytes))
+                val suma = sumarFichero(contentResolver, mayor.uri, progreso(titulo, mayor.bytes))
                 if (resultados.leer(Resultados.PRIMERA).isNullOrEmpty()) {
                     resultados.guardarYa(Resultados.PRIMERA, suma.sha256)
                 }
@@ -222,9 +222,8 @@ class MainActivity : Activity() {
             lineas += "  $linea"
             resultados.guardar(Resultados.SUMAS, lineas.joinToString("\n"))
         }
-        lectura("1. primera lectura", false)
-        lectura("2. segunda lectura, enseguida", false)
-        lectura("3. tras posix_fadvise(DONTNEED)", true)
+        lectura("1. primera lectura")
+        lectura("2. segunda lectura, enseguida")
     }
 
     private fun releer() = enSegundoPlano("Releyendo") {
@@ -232,9 +231,9 @@ class MainActivity : Activity() {
             ?: throw IllegalStateException("pulsa antes \"Sumar\"")
         val uri = Uri.parse(guardada)
         val previas = resultados.leer(Resultados.SUMAS).orEmpty()
-        val titulo = "4. tras volver a enchufar (${ahora()})"
+        val titulo = "3. tras volver a enchufar (${ahora()})"
         val linea = try {
-            lineaSuma(titulo, sumarFichero(contentResolver, uri, false, progreso(titulo, 0)), resultados.leer(Resultados.PRIMERA))
+            lineaSuma(titulo, sumarFichero(contentResolver, uri, progreso(titulo, 0)), resultados.leer(Resultados.PRIMERA))
         } catch (e: Exception) {
             "$titulo: error (${descripcion(e)})"
         }

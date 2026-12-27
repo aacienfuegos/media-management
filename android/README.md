@@ -19,10 +19,11 @@ cualquier otro permiso. Las carpetas se guardan solo con permiso de lectura.
   X9. Cualquier otra (la raíz, una subcarpeta, la del otro botón o la memoria interna) se rechaza
   con un mensaje.
 - **Listar**: recorre las dos carpetas enteras y da número de ficheros, GB y segundos.
-- **Sumar**: busca el fichero más grande de la carpeta del X9 y calcula su SHA-256 tres veces:
-  la primera, otra enseguida y otra después de pedir a Android que suelte el fichero de la caché.
-  Cada lectura da MB/s y si la suma coincide con la primera.
-- **Releer tras volver a enchufar**: la misma suma, después de expulsar y volver a enchufar el X9.
+- **Sumar**: busca el fichero más grande de la carpeta del X9 y calcula su SHA-256 dos veces: la
+  primera y otra enseguida. Cada lectura da MB/s y si la suma coincide con la primera.
+- **Releer tras volver a enchufar**: la misma suma, después de expulsar y volver a enchufar el X9,
+  que deja la caché vacía. Si la segunda lectura va mucho más rápida que esta, la relectura
+  inmediata salía de la caché.
 - **Sumar con la pantalla apagada**: la suma dentro de un servicio en primer plano, con una
   notificación de progreso. Deja escrito el inicio, el fin, el resultado y, si Android lo para,
   el motivo o el último progreso.
