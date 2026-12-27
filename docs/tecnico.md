@@ -148,7 +148,21 @@ Después, `.github/workflows/image.yml`, en cada push a `develop` y `main`:
    tengan arreglo) y la publica en `ghcr.io` con la etiqueta `staging` (`develop`) o
    `latest` (`main`). La etapa final (`runtime`) aplica las actualizaciones de seguridad
    de Debian y no sale de la caché (`no-cache-filters: runtime`), porque la base de
-   Docker tarda días en recogerlas; la etapa `build` sí sale de caché.
+   Docker tarda días en recogerlas; la etapa `build` sí sale de caché. La imagen lleva la
+   etiqueta `com.acienfuegos.migraciones`, el sha256 de la salida de
+   `sha256sum src/media_management/schema_*.sql`: si cambia entre dos imágenes, ha cambiado
+   el esquema.
+4. `atestar`, solo en `main`: firma con `actions/attest` el digest que ha dado el
+   `docker push` de `latest` y sube la atestación a GitHub y a `ghcr.io`. Es el único
+   trabajo con `id-token: write` y no lleva `checkout` ni ejecuta nada del repo o de la
+   imagen. Para comprobar un digest antes de desplegarlo:
+
+   ```bash
+   gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
+     --repo aacienfuegos/media-management \
+     --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
+     --source-ref refs/heads/main
+   ```
 
 ## Despliegue
 
