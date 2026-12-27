@@ -28,7 +28,8 @@ cualquier otro permiso. Las carpetas se guardan solo con permiso de lectura.
   notificación de progreso. Deja escrito el inicio, el fin, el resultado y, si Android lo para,
   el motivo o el último progreso.
 - **Copiar resultado**: copia al portapapeles un solo texto con todo: modelo y versiones del
-  móvil, volúmenes que ve, estado de las dos carpetas y resultados.
+  móvil, volúmenes que ve (con el UUID de cada uno, el que reconoce la copia del M720q), estado
+  de las dos carpetas y resultados.
 
 Los resultados se guardan en las preferencias de la app y siguen ahí después de reiniciar.
 

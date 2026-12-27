@@ -325,7 +325,7 @@ class MainActivity : Activity() {
         val sm = getSystemService(StorageManager::class.java)
         val volumenes = sm.storageVolumes.joinToString("\n") { v ->
             "  - ${v.getDescription(this)} | extraíble: ${siNo(v.isRemovable)} | " +
-                "principal: ${siNo(v.isPrimary)} | estado: ${v.state}"
+                "principal: ${siNo(v.isPrimary)} | estado: ${v.state} | uuid: ${v.uuid ?: "(ninguno)"}"
         }
         val arranque = Instant.ofEpochMilli(System.currentTimeMillis() - SystemClock.elapsedRealtime())
         val fechaArranque = LocalDateTime.ofInstant(arranque, ZoneId.systemDefault())
