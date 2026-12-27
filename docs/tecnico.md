@@ -190,9 +190,10 @@ Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso
   `hotfix/*` de este repo y por `workflow_dispatch`. No es un check obligatorio. Cuándo se usa,
   en [`CLAUDE.md`](../CLAUDE.md), "Hotfix". Tres trabajos, separados por permisos:
   1. `construir` (solo `contents: read`): el gate del lock y `pip-audit --strict` antes que nada,
-     como en `pr.yml`; después, el build con los parámetros de `image.yml`. Guarda la imagen como
-     artefacto y publica como salidas su sha256 y el árbol del commit construido, que en un PR es
-     el de la mezcla de prueba.
+     como en `pr.yml`; después, el build con las etiquetas de `image.yml`. Ni uv ni el build usan la
+     caché de Actions: la comparten todos los commits del PR, y uno sin revisar podría dejar en ella
+     código que acabara en la imagen que se firma. Guarda la imagen como artefacto y publica como
+     salidas su sha256 y el árbol del commit construido, que en un PR es el de la mezcla de prueba.
   2. `probar` (solo `contents: read`): comprueba el sha256 del artefacto, lo carga, le pasa Trivy y
      lo prueba con `.github/actions/probar-imagen`, sin reconstruir.
   3. `publicar` (`packages`, `id-token` y `attestations`, de escritura), si los otros dos acaban
@@ -242,6 +243,7 @@ La acción `.github/actions/probar-imagen` es la prueba de una imagen ya constru
 como `media-management:demo`, arranca el modo demo con `./demo.sh up -d --no-build`, comprueba
 que los cinco contenedores de la app corren esa imagen, espera los cuatro chequeos de `/healthz`
 en verde, lanza `scripts/hotfix-comprobar.sh` y corre las pruebas de navegador de `pr.yml`.
+Tampoco usa la caché de uv, por lo mismo que `construir`: su resultado decide si se firma.
 `scripts/hotfix-comprobar.sh` es lo que cambia cada hotfix para exigir la versión corregida
 dentro de la imagen; sin ninguno en curso, solo enseña la versión de Python.
 
