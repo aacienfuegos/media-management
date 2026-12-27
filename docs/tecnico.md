@@ -142,7 +142,7 @@ levanta un proxy de cabeceras y un Jellyfin falsos: `README.md`, "Probar en loca
 
 ## CI
 
-Dos workflows, con el mismo gate del lock como primer paso:
+Tres workflows. Los dos primeros, con el mismo gate del lock como primer paso:
 
 - `.github/workflows/pr.yml` (`Checks del PR`), en cada PR a `develop` y `main`: el gate
   del lock, `pip-audit --strict` sobre `uv export` antes de instalar nada, y después
@@ -171,6 +171,28 @@ Dos workflows, con el mismo gate del lock como primer paso:
      las actualizaciones de seguridad de Debian y no sale de la caché
      (`no-cache-filters: runtime`), porque la base de Docker tarda días en recogerlas; la
      etapa `build` sí sale de caché.
+- `.github/workflows/android-prueba.yml` (`App Android (prueba)`), en cada PR y cada push a
+  `develop` que toquen `android/` o el propio fichero. No es obligatorio en el ruleset. Dos jobs:
+  1. `compilar`, el único que ejecuta código del repo, sobre la cabeza del PR (no el merge con
+     `develop`). Antes del primer `./gradlew`: `wrapper-validation`, la distribución de Gradle
+     (`distributionUrl` de `services.gradle.org` y `distributionSha256Sum`, con lista blanca de
+     líneas en `gradle-wrapper.properties`), que ningún `gradle.properties` toque
+     `dependency.verification`, la lista de sumideros de escritura y borrado sobre
+     `android/app/src` y los `.kt`/`.java` versionados (falla también con cualquier enlace
+     simbólico), y `verification-metadata.xml` (solo `sha256`, `verify-metadata` en `true`, sin
+     claves de confianza ni `<trust>` salvo `-sources.jar` y `-javadoc.jar`). Si falta ese
+     fichero, lo genera, lo sube como artefacto `verification-metadata` (7 días) y falla. Con él,
+     `./gradlew --dependency-verification=strict testReleaseUnitTest assembleRelease` y sube el
+     APK sin firmar (`apk-sin-firmar`, un día).
+  2. `firmar-y-comprobar`, en otra máquina, sin `checkout` ni nada del repo: firma con una clave
+     desechable (`build-tools` de versión fija, por ruta absoluta), comprueba con `aapt2` que el
+     APK solo pide `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` y `POST_NOTIFICATIONS`,
+     que el paquete es `com.aacienfuegos.buceo.prueba` y que no es `debuggable`, imprime el
+     `sha256` en el log y en el resumen del run, y deja el artefacto `buceo-prueba-apk` (30 días).
+
+  Sin secretos, sin `environment` y sin caché de Gradle, con acciones fijadas por SHA. La App de
+  los agentes no puede empujar nada en `.github/workflows/`: el fichero lo sube Andrés, después de
+  que el `ciso` revise el mismo blob en una rama `parche/`.
 
 El gate del lock (paso "Fuentes del lockfile") exige que cada paquete de `uv.lock` venga del
 índice de PyPI y que cada fichero (sdist y ruedas) sea uno de los que PyPI publica para el
@@ -183,6 +205,13 @@ workflows, con el bloque idéntico, para que un PR no pueda cambiarlo sin pasar 
 de `.github/` (`.github/CODEOWNERS`). Va también en `image.yml` porque a `develop` y `main`
 puede llegar un árbol que no pasó el check del PR (el check de `develop` no es estricto y
 `main` no lo exige), y así `build` no publica sin él.
+
+## App Android (prueba)
+
+`android/` es un proyecto Gradle de un módulo con el APK de diagnóstico de la app de buceo (solo
+lectura, sin red, sin librerías). Qué mide, cómo se instala y cómo se compila, en
+`android/README.md`. No entra en la imagen del panel (`.dockerignore`) y solo lo compila
+`android-prueba.yml`.
 
 ## Despliegue
 
