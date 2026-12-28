@@ -1,5 +1,5 @@
 """Página "Comprobar X9" y sus dos llamadas (CA1 a CA4, CA7, CA8 y CA9 de CIE-2001). El
-JavaScript de la comparación, en test_x9_js.py."""
+JavaScript de la comparación, en test_x9_js.py; la página apagada, en test_x9_off.py."""
 import os
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from media_management import uploads
 from media_management.panel.app import create_app as create_panel
-from tests.conftest import PANEL_HEADERS, TRAEFIK, USER, Env
+from tests.conftest import PANEL_HEADERS, TRAEFIK, USER, Env, make_settings
 from tests.helpers import CSRF, sql
 from tests.test_upload import BAD_HEADERS, OK, SRC
 
@@ -19,6 +19,12 @@ SUM_A = "a" * 64
 SUM_B = "b" * 64
 TEMPLATES = SRC / "panel" / "templates"
 STATIC = SRC / "panel" / "static"
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> Env:
+    settings = make_settings(tmp_path, x9_check=True)
+    return Env(settings.media_base, settings.data_dir, settings)
 
 
 def post(client: TestClient, path: str, json: Any, headers: dict[str, str] | None = None) -> httpx.Response:

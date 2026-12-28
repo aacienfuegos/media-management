@@ -127,6 +127,9 @@ sin trozos nuevos tras los que se borra una subida a medias, 7 por defecto). En
 `tests/test_upload_js.py` necesita `node` para probar el SHA-256 del navegador: en local
 se salta sin él y en la CI falla.
 
+La página "Comprobar X9" está apagada por defecto y se enciende con `MM_X9_CHECK=true` en
+el panel; `compose.yaml` no pasa esa variable.
+
 ### Pruebas de navegador
 
 `e2e/` tiene pruebas con Playwright contra el modo demo: el panel, los tres tipos de

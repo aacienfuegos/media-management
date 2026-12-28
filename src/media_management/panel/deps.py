@@ -206,7 +206,8 @@ FLASH = {
 def render(request: Request, user: str, template: str, status_code: int = 200, **ctx: Any) -> Response:
     ctx.setdefault("roots", roots_of(request))
     ctx.setdefault("flash", FLASH.get(request.query_params.get("hecho", "")))
+    settings = settings_of(request)
     return TEMPLATES.TemplateResponse(
         request, template,
-        {"user": user, "csrf": csrf_token(settings_of(request).csrf_key, user), **ctx},
+        {"user": user, "csrf": csrf_token(settings.csrf_key, user), "x9_check": settings.x9_check, **ctx},
         status_code=status_code)

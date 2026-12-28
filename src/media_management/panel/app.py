@@ -121,5 +121,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(requests_routes.router)
     app.include_router(trash_routes.router)
     app.include_router(upload_routes.router)
-    app.include_router(x9_routes.router)
+    if settings.x9_check:
+        app.include_router(x9_routes.router)
     return app

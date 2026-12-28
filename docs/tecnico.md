@@ -81,7 +81,8 @@ Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a 
   de 1 a 16 MiB; los JSON, de 256 KiB como mucho, contados según llegan
   (`src/panel/deps.py`, `read_body` y `json_body`). El paso a la entrada es `rename_noreplace`, nunca un
   `rename` que pise (`src/uploads.py`).
-- **La comprobación del X9 solo escribe en `main.db`.** Sus dos llamadas
+- **La comprobación del X9 solo escribe en `main.db`.** Apagada por defecto: el panel solo monta
+  sus rutas con `MM_X9_CHECK=true` (`src/panel/app.py`). Sus dos llamadas
   (`src/panel/x9_routes.py`, `src/x9.py`) reciben nombres, tamaños y sumas, nunca
   contenido; validan cada nombre con el patrón de la cámara anclado antes de tocar disco o
   BD; consultan la biblioteca por el índice de nombres de `uploads._library_index`, sin
