@@ -111,13 +111,111 @@ jobs:
         if: failure()
         run: ./demo.sh logs
 
-  build:
-    name: Build, scan y push
+  # Si hotfix.yml ya construyó y probó una imagen de este mismo árbol, producción lleva esa. Sin
+  # checkout, y desde que la etiqueta se resuelve solo se usa el digest. Si algo no cuadra, build
+  # construye como siempre y el motivo queda en el resumen; si lo que falla es mover latest, el
+  # trabajo falla y no se construye nada encima.
+  promover:
+    name: Promover la imagen del hotfix
+    if: github.ref == 'refs/heads/main'
     needs: [checks, demo]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      attestations: read
+    outputs:
+      digest: ${{ steps.promover.outputs.digest }}
+    env:
+      REPO_IMAGEN: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Login a ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Buscar la imagen probada de este árbol
+        id: buscar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          construir() {
+            echo "No se promueve ninguna imagen, se construye: $1." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          arbol_de() {
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$1" --jq .tree.sha
+          }
+
+          arbol=$(arbol_de "$GITHUB_SHA") || construir "la API no da el árbol de $GITHUB_SHA"
+          [[ "$arbol" =~ ^[0-9a-f]{40}$ ]] || construir "la API no da un árbol válido para $GITHUB_SHA"
+
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO_IMAGEN:hotfix-$arbol") ||
+            construir "no hay imagen hotfix-$arbol o el registro no responde (el error, en el log)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || construir "el registro no da un digest válido para hotfix-$arbol"
+
+          gh attestation verify "oci://$REPO_IMAGEN@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/hotfix.yml" \
+            --format json > /tmp/atestaciones.json ||
+            construir "$digest no tiene una atestación de hotfix.yml que verifique (el error, en el log)"
+          commits=$(jq -r '.[].verificationResult.signature.certificate.sourceRepositoryDigest' /tmp/atestaciones.json) ||
+            construir "no se puede leer la atestación de $digest"
+
+          for commit in $commits; do
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || continue
+            if otro=$(arbol_de "$commit") && [ "$otro" = "$arbol" ]; then
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+              echo "commit=$commit" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          construir "ninguna atestación de $digest es de un commit con el árbol $arbol, o la API no lo da"
+
+      - name: Instalar Trivy v0.71.0
+        if: steps.buscar.outputs.digest != ''
+        run: |
+          TRIVY_SHA256="30a3d22b23f88c233f1658f562fb477cae3b3e8b4761109d515b7698daf85814"
+          wget -q "https://github.com/aquasecurity/trivy/releases/download/v0.71.0/trivy_0.71.0_Linux-64bit.tar.gz" \
+            -O /tmp/trivy.tar.gz
+          echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy
+
+      - name: Trivy y promoción a latest
+        if: steps.buscar.outputs.digest != ''
+        id: promover
+        env:
+          DIGEST: ${{ steps.buscar.outputs.digest }}
+          COMMIT: ${{ steps.buscar.outputs.commit }}
+        run: |
+          if ! trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --vuln-type os,library "$REPO_IMAGEN@$DIGEST"; then
+            echo "No se promueve ninguna imagen, se construye: Trivy no da por buena $DIGEST." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Sin --prefer-index=false envuelve la imagen en un índice y el digest cambia.
+          docker buildx imagetools create --prefer-index=false --tag "$REPO_IMAGEN:latest" "$REPO_IMAGEN@$DIGEST"
+          final=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO_IMAGEN:latest")
+          if [ "$final" != "$DIGEST" ]; then
+            echo "::error::latest da $final y no el digest promovido, $DIGEST"
+            exit 1
+          fi
+          echo "Promovida a latest la imagen probada en $COMMIT: \`$REPO_IMAGEN@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  # !cancelled(): en develop promover se salta, y sin esto build se saltaría con él.
+  build:
+    name: Build, scan y push
+    if: >-
+      !cancelled() && needs.checks.result == 'success' && needs.demo.result == 'success' &&
+      needs.promover.result != 'failure' && needs.promover.outputs.digest == ''
+    needs: [checks, demo, promover]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_name == 'main' && 'latest' || 'staging' }}
     steps:
@@ -134,6 +232,13 @@ jobs:
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      - name: Hash de las migraciones
+        id: migraciones
+        run: |
+          set -o pipefail
+          hash=$(sha256sum src/media_management/schema_*.sql | sha256sum | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
       - name: Build imagen (local, para scan)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -141,7 +246,9 @@ jobs:
           load: true
           push: false
           tags: ${{ env.IMAGE }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.acienfuegos.migraciones=${{ steps.migraciones.outputs.hash }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           no-cache-filters: runtime
@@ -161,4 +268,60 @@ jobs:
         run: trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --vuln-type os,library "$IMAGE"
 
       - name: Push imagen
-        run: docker push "$IMAGE"
+        id: push
+        run: |
+          set -o pipefail
+          docker push "$IMAGE" | tee /tmp/push.log
+          digest=$(sed -nE 's/^[^ :]+: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' /tmp/push.log)
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::docker push no ha dado un digest válido"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # Lo que no viene de un hotfix ya probado se prueba aquí, por el digest que se ha publicado.
+  probar:
+    name: Probar la imagen construida
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Probar la imagen
+        uses: ./.github/actions/probar-imagen
+        with:
+          imagen: ghcr.io/${{ github.repository }}@${{ needs.build.outputs.digest }}
+
+  # Sin checkout: con id-token no corre nada del repo ni de la imagen. Solo atesta lo probado:
+  # lo que se promueve lo probó hotfix.yml, y lo que se construye, el trabajo de arriba.
+  atestar:
+    name: Atestar imagen de producción
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.promover.result == 'success' &&
+      (needs.promover.outputs.digest != '' || needs.probar.result == 'success')
+    needs: [promover, build, probar]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - name: Login a ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Atestar
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.promover.outputs.digest || needs.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

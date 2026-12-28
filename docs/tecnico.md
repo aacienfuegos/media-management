@@ -1,10 +1,10 @@
 # Técnico
 
 Cómo está construido media-management, sacado del código. `src/` abrevia
-`src/media_management/`. El repo no tiene `CLAUDE.md` ni `PROMPT.md`: las referencias de
-trabajo son [`README.md`](../README.md) (uso, demo, desarrollo y API) y
-[`deploy/README.md`](../deploy/README.md) (despliegue). Este documento no repite ninguno de
-los dos: los resume y remite a ellos.
+`src/media_management/`. Las referencias de trabajo son [`README.md`](../README.md) (uso, demo,
+desarrollo y API), [`deploy/README.md`](../deploy/README.md) (despliegue) y
+[`CLAUDE.md`](../CLAUDE.md), que solo tiene el procedimiento de hotfix. Este documento no repite
+ninguno de los tres: los resume y remite a ellos.
 
 ## Stack
 
@@ -142,7 +142,7 @@ levanta un proxy de cabeceras y un Jellyfin falsos: `README.md`, "Probar en loca
 
 ## CI
 
-Tres workflows. Los dos primeros, con el mismo gate del lock como primer paso:
+Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso:
 
 - `.github/workflows/pr.yml` (`Checks del PR`), en cada PR a `develop` y `main`: el gate
   del lock, `pip-audit --strict` sobre `uv export` antes de instalar nada, y después
@@ -170,7 +170,53 @@ Tres workflows. Los dos primeros, con el mismo gate del lock como primer paso:
      etiqueta `staging` (`develop`) o `latest` (`main`). La etapa final (`runtime`) aplica
      las actualizaciones de seguridad de Debian y no sale de la caché
      (`no-cache-filters: runtime`), porque la base de Docker tarda días en recogerlas; la
-     etapa `build` sí sale de caché.
+     etapa `build` sí sale de caché. La imagen lleva la etiqueta
+     `com.acienfuegos.migraciones`, el sha256 de la salida de
+     `sha256sum src/media_management/schema_*.sql`: si cambia entre dos imágenes, ha cambiado
+     el esquema.
+
+  Solo en `main`, además:
+  - `promover`, detrás de `checks` y `demo` y sin `checkout`: si `hotfix.yml` ya probó una imagen
+    de este mismo árbol, la pone en `latest` y `build` no corre. Pide a la API el árbol del commit,
+    resuelve `:hotfix-<árbol>` a un digest una sola vez y desde ahí solo usa ese digest. Exige una
+    atestación de `hotfix.yml` cuyo commit tenga el árbol de `main`, repite Trivy, copia el
+    manifiesto con `imagetools create --prefer-index=false` (sin esa opción lo envuelve en un
+    índice y el digest cambia) y comprueba que `latest` da el mismo digest. Si no hay etiqueta, no
+    verifica, es de otro árbol, la API no responde o Trivy la para, `build` construye como
+    siempre y el resumen del run dice el motivo. Si lo que falla es la copia a `latest`, el run
+    queda en rojo y no se construye nada.
+  - `probar`, detrás de `build`: prueba por su digest la imagen que se acaba de construir, con
+    `.github/actions/probar-imagen`.
+  - `atestar`: firma con `actions/attest` el digest que ha quedado en `latest`, el promovido o el
+    que ha dado el `docker push`, y sube la atestación a GitHub y a `ghcr.io`. Si la imagen es
+    construida, espera a que `probar` pase: sin probar no llega a tener atestación de producción.
+    Es el único trabajo de este workflow con `id-token: write` y no lleva `checkout` ni ejecuta
+    nada del repo o de la imagen. Para comprobar un digest antes de desplegarlo:
+
+    ```bash
+    gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
+      --repo aacienfuegos/media-management \
+      --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
+      --source-ref refs/heads/main
+    ```
+- `.github/workflows/hotfix.yml` (`Imagen del hotfix`), en los PR a `main` desde una rama
+  `hotfix/*` de este repo y por `workflow_dispatch`. No es un check obligatorio. Cuándo se usa,
+  en [`CLAUDE.md`](../CLAUDE.md), "Hotfix". Tres trabajos, separados por permisos:
+  1. `construir` (solo `contents: read`): el gate del lock y `pip-audit --strict` antes que nada,
+     como en `pr.yml`; después, el build con las etiquetas de `image.yml`. Ni uv ni el build usan la
+     caché de Actions: la comparten todos los commits del PR, y uno sin revisar podría dejar en ella
+     código que acabara en la imagen que se firma. Guarda la imagen como artefacto y publica como
+     salidas su sha256 y el árbol del commit construido, que en un PR es el de la mezcla de prueba.
+  2. `probar` (solo `contents: read`): comprueba el sha256 del artefacto, lo carga, le pasa Trivy y
+     lo prueba con `.github/actions/probar-imagen`, sin reconstruir.
+  3. `publicar` (`packages`, `id-token` y `attestations`, de escritura), si los otros dos acaban
+     bien: sin `checkout` y sin ejecutar nada del repo ni de la imagen, comprueba el sha256,
+     empuja `:hotfix-<árbol>`, atesta el digest que da el push y lo deja en el resumen con el
+     árbol y el commit. Ni producción ni staging bajan esa etiqueta.
+
+  Lanzado a mano sin nada en `digest`, hace el circuito entero sobre la rama elegida. Con un
+  `digest`, pasa el gate, porque la prueba instala el lock, y prueba esa imagen de `ghcr.io`: ni
+  construye, ni pasa Trivy, ni publica.
 - `.github/workflows/android-prueba.yml` (`App Android (prueba)`), en cada PR y cada push a
   `develop` que toquen `android/` o el propio fichero. No es obligatorio en el ruleset. Dos jobs:
   1. `compilar`, el único que ejecuta código del repo, sobre la cabeza del PR (no el merge con
@@ -200,11 +246,19 @@ nombre y la versión de su entrada, con ese hash. Lo consulta en
 `https://pypi.org/pypi/<nombre>/<versión>/json`. Cada fichero solo puede llevar `url`,
 `hash`, `size` y `upload-time`. Hace falta porque pip-audit audita el nombre y la versión de
 la entrada, mientras que uv instala el fichero de la URL sin comparar su nombre con el de la
-entrada. Si PyPI no responde, el paso falla y hay que relanzarlo. Va inline en los dos
+entrada. Si PyPI no responde, el paso falla y hay que relanzarlo. Va inline en los tres
 workflows, con el bloque idéntico, para que un PR no pueda cambiarlo sin pasar por el dueño
 de `.github/` (`.github/CODEOWNERS`). Va también en `image.yml` porque a `develop` y `main`
 puede llegar un árbol que no pasó el check del PR (el check de `develop` no es estricto y
 `main` no lo exige), y así `build` no publica sin él.
+
+La acción `.github/actions/probar-imagen` es la prueba de una imagen ya construida: la etiqueta
+como `media-management:demo`, arranca el modo demo con `./demo.sh up -d --no-build`, comprueba
+que los cinco contenedores de la app corren esa imagen, espera los cuatro chequeos de `/healthz`
+en verde, lanza `scripts/hotfix-comprobar.sh` y corre las pruebas de navegador de `pr.yml`.
+Tampoco usa la caché de uv, por lo mismo que `construir`: su resultado decide si se firma.
+`scripts/hotfix-comprobar.sh` es lo que cambia cada hotfix para exigir la versión corregida
+dentro de la imagen; sin ninguno en curso, solo enseña la versión de Python.
 
 ## App Android (prueba)
 

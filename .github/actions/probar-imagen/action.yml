@@ -1,0 +1,62 @@
+name: Probar una imagen
+description: >-
+  Arranca el modo demo con la imagen que recibe, sin construir nada, y pasa contra ella las
+  pruebas de navegador. Necesita el checkout hecho y el gate de dependencias pasado: instala
+  las del lockfile.
+
+inputs:
+  imagen:
+    description: Referencia de la imagen, ya cargada en Docker o que se pueda bajar sin credencial
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Sin caché, aunque tarde más: cualquier commit del PR puede escribir en ella, uv ejecuta lo que
+    # haya dentro y estas pruebas deciden qué imagen se firma (CWE-349).
+    - name: Instalar uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Dependencias y Chromium de Playwright
+      shell: bash
+      run: |
+        uv sync --frozen
+        uv run playwright install --with-deps chromium
+
+    # API_RATE y UPLOAD_MIN_FREE_GB, los de pr.yml (allí, el porqué).
+    - name: Arrancar el modo demo con la imagen
+      shell: bash
+      env:
+        IMAGEN: ${{ inputs.imagen }}
+        API_RATE: 600r/m
+        UPLOAD_MIN_FREE_GB: "1"
+      run: .github/actions/probar-imagen/arrancar.sh "$IMAGEN"
+
+    - name: Comprobación del hotfix
+      shell: bash
+      env:
+        IMAGEN: ${{ inputs.imagen }}
+      run: scripts/hotfix-comprobar.sh "$IMAGEN" http://127.0.0.1:8002 | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Pruebas de navegador
+      id: e2e
+      shell: bash
+      run: >-
+        uv run pytest e2e -m e2e --browser chromium --tracing retain-on-failure
+        --screenshot only-on-failure --video off --output test-results
+
+    - name: Trazas de las pruebas que fallan
+      if: failure() && steps.e2e.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e-fallos
+        path: test-results/
+        retention-days: 14
+        if-no-files-found: error
+
+    - name: Logs del demo
+      if: failure()
+      shell: bash
+      run: ./demo.sh logs

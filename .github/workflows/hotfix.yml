@@ -1,0 +1,263 @@
+name: Imagen del hotfix
+
+# La imagen que irá a producción se construye y se prueba en el PR del hotfix; al mergear,
+# image.yml promueve ese mismo digest si el árbol no ha cambiado. A mano: sin digest, el circuito
+# entero sobre la rama elegida; con digest, solo la prueba sobre esa imagen.
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Digest de ghcr.io que se quiere probar (sha256:…). Vacío: construir, probar y publicar"
+        type: string
+        default: ""
+
+concurrency:
+  group: hotfix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  construir:
+    name: Construir
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.head_ref, 'hotfix/') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      arbol: ${{ steps.artefacto.outputs.arbol }}
+      sha256: ${{ steps.artefacto.outputs.sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Este trabajo no lee ninguna caché, aunque tarde más: las que guarda pr.yml las comparten todos
+      # los commits del PR, y uno sin revisar podría dejar en ellas código que acabara en la imagen
+      # que se firma (CWE-349).
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      # Copia idéntica del paso de pr.yml (allí, el porqué). El gate pasa también cuando solo se
+      # prueba un digest, porque la prueba instala las dependencias del lockfile.
+      - name: Fuentes del lockfile
+        run: |
+          python3 -I - <<'EOF'
+          import json, sys, tomllib
+          from urllib.parse import quote
+          from urllib.request import urlopen
+          lock = tomllib.load(open("uv.lock", "rb"))
+          pypi = "https://files.pythonhosted.org/packages/"
+          claves = {"url", "hash", "size", "upload-time"}
+          malos = []
+          for p in lock["package"]:
+              src = p.get("source", {})
+              if src in ({"editable": "."}, {"virtual": "."}):
+                  continue
+              publicados = None
+              if src != {"registry": "https://pypi.org/simple"}:
+                  malos.append(f'{p["name"]}: source {src}')
+              else:
+                  api = f'https://pypi.org/pypi/{quote(p["name"], safe="")}/{quote(p["version"], safe="")}/json'
+                  d = json.load(urlopen(api, timeout=30))
+                  publicados = {(u["url"], "sha256:" + u["digests"]["sha256"]) for u in d["urls"]}
+              for a in [p.get("sdist", {})] + p.get("wheels", []):
+                  if not a:
+                      continue
+                  if set(a) - claves:
+                      malos.append(f'{p["name"]}: claves de más {sorted(set(a) - claves)} en {a.get("url")}')
+                  if not a.get("url", "").startswith(pypi):
+                      malos.append(f'{p["name"]}: {a.get("url")}')
+                  elif publicados is not None and (a["url"], a.get("hash")) not in publicados:
+                      malos.append(f'{p["name"]} {p["version"]}: {a["url"]} no es de PyPI para esta versión o su hash no cuadra')
+          for m in malos:
+              print(m)
+          sys.exit(1 if malos else 0)
+          EOF
+
+      # La misma auditoría que pr.yml, antes de instalar nada.
+      - name: Auditoría de dependencias
+        run: |
+          uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict
+
+      - name: Configurar Docker Buildx
+        if: inputs.digest == ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+
+      - name: Hash de las migraciones
+        if: inputs.digest == ''
+        id: migraciones
+        run: |
+          set -o pipefail
+          hash=$(sha256sum src/media_management/schema_*.sql | sha256sum | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      # Las etiquetas de image.yml. Sin cache-from, por lo que dice "Instalar uv".
+      - name: Build imagen
+        if: inputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: media-management:hotfix
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            com.acienfuegos.migraciones=${{ steps.migraciones.outputs.hash }}
+
+      - name: Guardar la imagen
+        if: inputs.digest == ''
+        id: artefacto
+        run: |
+          set -o pipefail
+          docker save -o "$RUNNER_TEMP/imagen.tar" media-management:hotfix
+          sha256=$(sha256sum "$RUNNER_TEMP/imagen.tar" | cut -d' ' -f1)
+          arbol=$(git rev-parse 'HEAD^{tree}')
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "arbol=$arbol" >> "$GITHUB_OUTPUT"
+
+      - name: Subir la imagen
+        if: inputs.digest == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: imagen
+          path: ${{ runner.temp }}/imagen.tar
+          retention-days: 7
+          if-no-files-found: error
+
+  probar:
+    name: Probar
+    needs: construir
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bajar la imagen
+        if: inputs.digest == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen
+          path: ${{ runner.temp }}
+
+      - name: Imagen que se prueba
+        id: imagen
+        env:
+          DIGEST: ${{ inputs.digest }}
+          REPO_IMAGEN: ghcr.io/${{ github.repository }}
+          SHA256: ${{ needs.construir.outputs.sha256 }}
+        run: |
+          if [ -n "$DIGEST" ]; then
+            if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::digest tiene que ser sha256: y 64 cifras hexadecimales"
+              exit 1
+            fi
+            imagen="$REPO_IMAGEN@$DIGEST"
+          else
+            echo "$SHA256  $RUNNER_TEMP/imagen.tar" | sha256sum -c -
+            docker load -i "$RUNNER_TEMP/imagen.tar"
+            imagen=media-management:hotfix
+          fi
+          echo "imagen=$imagen" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar Trivy v0.71.0
+        if: inputs.digest == ''
+        run: |
+          TRIVY_SHA256="30a3d22b23f88c233f1658f562fb477cae3b3e8b4761109d515b7698daf85814"
+          wget -q "https://github.com/aquasecurity/trivy/releases/download/v0.71.0/trivy_0.71.0_Linux-64bit.tar.gz" \
+            -O /tmp/trivy.tar.gz
+          echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy
+
+      - name: Trivy (puerta)
+        if: inputs.digest == ''
+        run: trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --vuln-type os,library media-management:hotfix
+
+      - name: Probar la imagen
+        uses: ./.github/actions/probar-imagen
+        with:
+          imagen: ${{ steps.imagen.outputs.imagen }}
+
+  # Sin checkout: con id-token no corre nada del repo ni de la imagen, solo se carga y se sube.
+  publicar:
+    name: Publicar
+    if: inputs.digest == ''
+    needs: [construir, probar]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      REPO_IMAGEN: ghcr.io/${{ github.repository }}
+      ARBOL: ${{ needs.construir.outputs.arbol }}
+      SHA256: ${{ needs.construir.outputs.sha256 }}
+    steps:
+      - name: Bajar la imagen
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen
+          path: ${{ runner.temp }}
+
+      - name: Comprobar la imagen
+        run: |
+          echo "$SHA256  $RUNNER_TEMP/imagen.tar" | sha256sum -c -
+          if ! [[ "$ARBOL" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::el árbol que da Construir no es válido"
+            exit 1
+          fi
+
+      - name: Login a ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push imagen
+        id: push
+        run: |
+          set -o pipefail
+          docker load -i "$RUNNER_TEMP/imagen.tar"
+          docker tag media-management:hotfix "$REPO_IMAGEN:hotfix-$ARBOL"
+          docker push "$REPO_IMAGEN:hotfix-$ARBOL" | tee /tmp/push.log
+          digest=$(sed -nE 's/^[^ :]+: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' /tmp/push.log)
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::docker push no ha dado un digest válido"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Atestar
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO_IMAGEN }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Resumen
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "Imagen probada y atestada: \`$REPO_IMAGEN@$DIGEST\`"
+            echo
+            echo "- Árbol: \`$ARBOL\`"
+            echo "- Commit: \`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"

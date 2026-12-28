@@ -30,7 +30,8 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # "/" solo cubre los workflows: cada acción propia va aparte.
+    directories: ["/", "/.github/actions/probar-imagen"]
     target-branch: "develop"
     schedule:
       interval: "weekly"
