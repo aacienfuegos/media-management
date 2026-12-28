@@ -87,7 +87,8 @@ El paquete tiene cuatro procesos: tres web (`panel`, `api`, `public`) y el `work
   de la cámara tiene copia completa en el disco X9 del móvil y en Proxmox. Se eligen los
   ficheros de la SD y los del X9 con dos selectores; por cada clip de la SD
   (`DJI_..._D.MP4`, `.JPG` o `.LRF`), el navegador calcula el SHA-256 del fichero del X9
-  y lo compara con el de la última subida terminada de ese nombre o, si no la hay o es un `.LRF`, con el de la SD; y el panel dice si el nombre está en `buceo/` u
+  y lo compara con el de la última subida terminada de ese nombre o, si no la hay o es un
+  `.LRF`, con el de la SD; y el panel dice si el nombre está en `buceo/` u
   `originales-120fps/` (la entrada no cuenta). Lo visto igual se apunta con su tamaño y,
   otro día, con el mismo nombre y tamaño no se vuelve a leer. La página no escribe en disco
   ni sube nada: solo apunta en `main.db` (`src/x9.py`, `src/panel/x9_routes.py`,
