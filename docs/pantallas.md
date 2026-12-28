@@ -375,7 +375,7 @@ filtro por acción agrupado por categorías (`src/panel/admin_routes.py:53-89`,
 ## Página pública
 
 Una sola URL (`/`) que sirve `index.html`; todo lo demás lo pinta el JavaScript en
-`<main id="app">` (`src/public/app.py:74-76`, `src/public/static/index.html:16-18`). Las
+`<main id="app">` (`src/public/app.py:77-79`, `src/public/static/index.html:16-18`). Las
 pantallas son tarjetas que sustituyen a la anterior y ponen el foco en el título o en el
 primer campo (`src/public/static/share-ui.js:47-55`).
 

@@ -6,7 +6,7 @@ aquí: el esquema completo está en `src/schema_main.sql` y `src/schema_public.s
 
 ## Dos bases de datos
 
-Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
+Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:45-62`,
 `src/settings.py:63-69`):
 
 | BD | Ruta bajo `MM_DATA_DIR` | Escriben | Leen | Por qué |
@@ -16,10 +16,17 @@ Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
 
 - **El público abre `main.db` en solo lectura**: por URI con `mode=ro` y con el directorio
   montado `:ro` en el contenedor, así que si cae no puede tocar enlaces, concesiones ni
-  catálogo (`src/public/app.py:23-47`, `compose.yaml`, servicio `public`). Mantiene una
+  catálogo (`src/public/app.py:23-50`, `compose.yaml`, servicio `public`). Mantiene una
   conexión abierta para que los ficheros `-wal`/`-shm` no desaparezcan
   (`src/public/app.py:26-28`); el worker hace lo mismo desde el lado que escribe
   (`src/worker.py:155-157`).
+- **Toda lectura sobre una conexión persistente cierra su cursor** (`async with
+  conn.execute(...)`, y leer dentro). Un cursor sin cerrar deja abierta su transacción de
+  lectura: el checkpoint no avanza, el WAL crece y la consulta siguiente ve la base como
+  estaba entonces, también un enlace ya revocado (`src/public/app.py:42-45`).
+- **El WAL encoge hasta 64 MiB** cuando se reutiliza tras un checkpoint
+  (`journal_size_limit` en las conexiones de escritura, `src/db.py:40-42`). No es un tope:
+  con una lectura abierta puede crecer más.
 - **El panel escribe en `public.db`** solo el estado de una solicitud al aprobarla o
   rechazarla (`src/panel/requests_routes.py:92-94`, `src/panel/requests_routes.py:102-104`).
   La concesión se escribe antes en `main.db`, que es la fuente de verdad
@@ -27,8 +34,8 @@ Dos SQLite en modo WAL, separadas por quién escribe (`src/db.py:41-58`,
 - **Las referencias entre las dos BD son solo identificadores**: `link_id`, `grant_id` y
   `link_file_id` en `public.db`, y `request_id` en `grants`, no tienen clave foránea
   (`src/schema_public.sql`, `src/schema_main.sql:64-73`). Dentro de cada BD, las claves
-  foráneas se activan en las conexiones de escritura (`src/db.py:37-38`).
-- Fechas en texto ISO UTC con `Z`, sin microsegundos (`src/db.py:11-27`).
+  foráneas se activan en las conexiones de escritura (`src/db.py:38-39`).
+- Fechas en texto ISO UTC con `Z`, sin microsegundos (`src/db.py:11-28`).
 
 ## Tablas por grupo
 
@@ -60,8 +67,8 @@ motivo (`src/uploads.py`, `src/panel/audit_labels.py`).
 ## Migraciones
 
 No hay. Cada proceso aplica su `.sql` al arrancar con `CREATE TABLE IF NOT EXISTS` y
-`CREATE INDEX IF NOT EXISTS` (`src/db.py:41-58`; panel en `src/panel/app.py:27-31`, API
-en `src/api/app.py:19-22`, público en `src/public/app.py:60-65`, worker en
+`CREATE INDEX IF NOT EXISTS` (`src/db.py:45-62`; panel en `src/panel/app.py:27-31`, API
+en `src/api/app.py:19-22`, público en `src/public/app.py:63-68`, worker en
 `src/worker.py:154`). En `src/` no hay ningún `ALTER TABLE` ni `PRAGMA user_version`: un
 cambio en una tabla existente no se aplica a una BD ya creada.
 
@@ -178,7 +185,7 @@ Tres flujos separados, uno por proceso. Ninguno comparte código de identidad co
 9. **En el navegador**, la contraseña o el código viven solo en memoria y se olvidan al
    salir de la página (`src/public/static/share.js:1-7`, `share.js:353-354`).
 10. Un error de validación responde `bad_request` sin repetir la entrada, que lleva el
-    token y la credencial (`src/public/app.py:84-87`).
+    token y la credencial (`src/public/app.py:87-90`).
 
 ## Observado
 

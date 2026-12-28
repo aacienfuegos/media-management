@@ -9,6 +9,7 @@ import aiosqlite
 from media_management.settings import Settings
 
 ISO = "%Y-%m-%dT%H:%M:%SZ"
+WAL_SIZE_LIMIT = 64 * 1024 * 1024
 
 
 def utcnow() -> datetime.datetime:
@@ -36,6 +37,9 @@ async def _open(path: Path, readonly: bool) -> aiosqlite.Connection:
     await conn.execute("PRAGMA busy_timeout = 5000")
     if not readonly:
         await conn.execute("PRAGMA foreign_keys = ON")
+        # Sin límite, un WAL que creció se reutiliza pero no encoge mientras quede una conexión abierta.
+        async with conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}") as cur:
+            await cur.fetchone()
     return conn
 
 

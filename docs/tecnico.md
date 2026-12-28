@@ -15,7 +15,7 @@ los dos: los resume y remite a ellos.
 | Web | FastAPI servido con uvicorn, sin `proxy_headers` | `src/cli.py:14-27` |
 | Plantillas del panel | Jinja2 con autoescape | `src/panel/deps.py:18-19` |
 | Página pública | HTML estático más JavaScript sin framework | `src/public/static/index.html`, `share-ui.js`, `share.js` |
-| Base de datos | Dos SQLite en WAL, con aiosqlite | `src/db.py:41-58` |
+| Base de datos | Dos SQLite en WAL, con aiosqlite | `src/db.py:45-62` |
 | Contenedor | Una imagen con UID 10001 y las actualizaciones de seguridad de Debian aplicadas al construir; `compose.yaml` sustituye el UID por `APP_UID`/`APP_GID` | `Dockerfile:14,17,21`, `compose.yaml:9` |
 | Delante del público | nginx, que sirve los bytes con `X-Accel-Redirect` | `src/public/routes.py:236-239`, `deploy/nginx/share.conf.template:67-82` |
 | Tipos | mypy estricto sobre `src/` | `pyproject.toml`, `[tool.mypy]` |
@@ -29,7 +29,7 @@ Un solo paquete con cuatro puntos de entrada (`src/cli.py:7-11`, `src/cli.py:43-
 |---|---|---|---|---|
 | `panel` | 8002 | Administración, plantillas Jinja; subida de buceo y su limpieza periódica; comprobación del X9 | `panel/`, `uploads.py`, `x9.py` | `src/panel/app.py` |
 | `api` | 8003 | `/api/v1`, solo lectura con token | `api/` | `src/api/app.py:16-37` |
-| `public` | 8001 | Página del enlace, tickets, solicitudes | `public/` | `src/public/app.py:55-90` |
+| `public` | 8001 | Página del enlace, tickets, solicitudes | `public/` | `src/public/app.py:58-93` |
 | `worker` | (no escucha) | Escaneo, manifiesto, miniaturas, papelera, ZIP | `worker.py`, `zips.py` | `src/worker.py:152-169` |
 
 Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a clip) y
@@ -41,11 +41,11 @@ Hay además dos subcomandos de apoyo: `compare` (compara dos manifiestos clip a 
   API no contiene el código que lee la cabecera de identidad del proxy
   (`README.md`, "Arquitectura"; `src/api/deps.py:20-21`). Los routers del panel se montan
   solo en `src/panel/app.py:106-110`; el público monta un único router
-  (`src/public/app.py:89`).
+  (`src/public/app.py:92`).
 - **Una clave por proceso.** El panel exige `MM_CSRF_KEY` y el público `MM_TICKET_KEY`,
   cada una de al menos 32 caracteres; comprometer el público no da nada contra el panel
   (`src/settings.py:18-21`, `src/settings.py:84-87`, `src/panel/app.py:25`,
-  `src/public/app.py:57`).
+  `src/public/app.py:60`).
 - **Cada proceso decide de quién se fía.** uvicorn arranca sin `proxy_headers`: el panel
   solo acepta identidad desde `MM_TRUSTED_PROXIES` y el público solo cree la IP real que
   manda nginx desde `MM_TRUSTED_NGINX` (`src/cli.py:21-22`, `src/panel/deps.py:83-96`,
