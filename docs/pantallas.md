@@ -21,7 +21,8 @@ Todas las páginas extienden `base.html`:
   (`base.html:18-20`).
 - **Pestañas**: Biblioteca (`/library`), Enlaces (`/links`), Solicitudes (`/requests`) y
   Papelera (`/trash`) (`base.html:19-24`).
-- **Menú "Más"**: Subir buceo (`/subir`), Comprobar X9 (`/comprobar-x9`), Manifiesto (`/manifest`),
+- **Menú "Más"**: Subir buceo (`/subir`), Comprobar X9 (`/comprobar-x9`, solo con
+  `MM_X9_CHECK=true`), Manifiesto (`/manifest`),
   Tokens API (`/tokens`), Registro (`/audit`),
   botón de atajos de teclado, selector de tema Sistema/Claro/Oscuro y el usuario de la
   sesión (`base.html:25-39`). El menú se cierra al pulsar fuera
@@ -74,7 +75,7 @@ No se disparan mientras se escribe en un campo, salvo `Esc`, ni con `Ctrl`, `Cmd
 | `/trash` | Papelera | Pestaña, `g p` | `src/panel/trash_routes.py:97-101`, `trash.html` |
 | `/subir` | Subir buceo | Menú "Más", tarjeta de Inicio | `src/panel/upload_routes.py`, `upload.html` |
 | `/subir/entrada` | (JSON, no pantalla) | Recarga de las listas de la entrada al acabar una tanda | `src/panel/upload_routes.py` |
-| `/comprobar-x9` | Comprobar X9 | Menú "Más" | `src/panel/x9_routes.py`, `comprobar_x9.html` |
+| `/comprobar-x9` | Comprobar X9 (404 sin `MM_X9_CHECK=true`) | Menú "Más" | `src/panel/x9_routes.py`, `comprobar_x9.html` |
 | `/manifest` | Manifiesto | Menú "Más", fila de Inicio | `src/panel/catalog_routes.py:142-148`, `manifest.html` |
 | `/manifest/compare` | Comparación | "ver" en Inicio (`home.html:66`) | `src/panel/catalog_routes.py:151-156`, `compare.html` |
 | `/tokens` | Tokens API | Menú "Más" | `src/panel/admin_routes.py:16-20`, `tokens.html` |
@@ -298,6 +299,9 @@ Peticiones del JavaScript (todas con el CSRF por cabecera, cuerpo JSON salvo el 
 | `/subir/{id}/terminar` | Comprueba tamaño y SHA-256 y pasa a la entrada | 200; 409 si faltan bytes o ya está; 422 si el hash no coincide |
 
 ### Comprobar X9 (`/comprobar-x9`)
+
+Apagada por defecto: sin `MM_X9_CHECK=true` en el panel, la página y sus dos llamadas dan 404 y
+el menú "Más" no la enlaza.
 
 Comprueba que lo de la SD de la cámara está igual en el disco X9 del móvil y dice si está en
 Proxmox (`comprobar_x9.html`, `src/panel/static/x9check.js`, `src/panel/static/x9.js`,
