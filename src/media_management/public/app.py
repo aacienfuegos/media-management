@@ -39,7 +39,10 @@ class MainReader:
             if self.conn is None:
                 try:
                     conn = await open_persistent(self.path, readonly=True)
-                    await conn.execute("SELECT 1 FROM links LIMIT 1")
+                    # Sin cerrar el cursor, la lectura sigue abierta: el WAL no se vacía y la
+                    # primera consulta ve la base como estaba al arrancar.
+                    async with conn.execute("SELECT 1 FROM links LIMIT 1") as cur:
+                        await cur.fetchone()
                     self.conn = conn
                 except Exception as e:  # noqa: BLE001 — main.db aún no existe o no se puede abrir
                     log.warning("main.db no disponible", extra={"fields": {"error": type(e).__name__}})
