@@ -297,13 +297,18 @@ jobs:
         with:
           imagen: ghcr.io/${{ github.repository }}@${{ needs.build.outputs.digest }}
 
-  # Sin checkout: con id-token no corre nada del repo ni de la imagen. Solo atesta lo probado:
-  # lo que se promueve lo probó hotfix.yml, y lo que se construye, el trabajo de arriba.
+  # Sin checkout: con id-token no corre nada del repo ni de la imagen. En main solo atesta lo
+  # probado: lo que se promueve lo probó hotfix.yml, y lo que se construye, el trabajo de arriba.
+  # En develop firma lo que ha publicado build sin pasar por probar, que solo corre en main. Por
+  # eso producción tiene que exigir refs/heads/main al verificar: este fichero firma las dos ramas.
   atestar:
-    name: Atestar imagen de producción
+    name: Atestar imagen
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && needs.promover.result == 'success' &&
-      (needs.promover.outputs.digest != '' || needs.probar.result == 'success')
+      !cancelled() && (
+        (github.ref == 'refs/heads/main' && needs.promover.result == 'success' &&
+          (needs.promover.outputs.digest != '' || needs.probar.result == 'success')) ||
+        (github.ref == 'refs/heads/develop' && needs.build.result == 'success')
+      )
     needs: [promover, build, probar]
     runs-on: ubuntu-latest
     permissions:

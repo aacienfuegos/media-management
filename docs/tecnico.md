@@ -188,18 +188,38 @@ Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso
     queda en rojo y no se construye nada.
   - `probar`, detrás de `build`: prueba por su digest la imagen que se acaba de construir, con
     `.github/actions/probar-imagen`.
-  - `atestar`: firma con `actions/attest` el digest que ha quedado en `latest`, el promovido o el
-    que ha dado el `docker push`, y sube la atestación a GitHub y a `ghcr.io`. Si la imagen es
-    construida, espera a que `probar` pase: sin probar no llega a tener atestación de producción.
-    Es el único trabajo de este workflow con `id-token: write` y no lleva `checkout` ni ejecuta
-    nada del repo o de la imagen. Para comprobar un digest antes de desplegarlo:
 
-    ```bash
-    gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
-      --repo aacienfuegos/media-management \
-      --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
-      --source-ref refs/heads/main
-    ```
+  En las dos ramas, al final:
+  - `atestar`: firma con `actions/attest` el digest publicado y sube la atestación a GitHub y a
+    `ghcr.io`. Es el único trabajo de este workflow con `id-token: write` y no lleva `checkout` ni
+    ejecuta nada del repo o de la imagen.
+    - En `main`, el digest que ha quedado en `latest`, el promovido o el que ha dado el
+      `docker push`. Si la imagen es construida, espera a que `probar` pase: sin probar no llega a
+      tener atestación de producción.
+    - En `develop`, el que ha dado el `docker push` de `staging`, sin pasar por `probar`, que solo
+      corre en `main`. Si otro push cancela el run entre el `docker push` y la firma, `staging`
+      queda sin firmar hasta el build siguiente.
+
+  Para comprobar un digest de producción antes de desplegarlo:
+
+  ```bash
+  gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
+    --repo aacienfuegos/media-management \
+    --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
+    --source-ref refs/heads/main
+  ```
+
+  Y uno de staging:
+
+  ```bash
+  gh attestation verify oci://ghcr.io/aacienfuegos/media-management@sha256:<digest> \
+    --repo aacienfuegos/media-management \
+    --signer-workflow aacienfuegos/media-management/.github/workflows/image.yml \
+    --source-ref refs/heads/develop
+  ```
+
+  Para producción, exige siempre `refs/heads/main`: el mismo fichero firma las dos ramas, y sin la
+  referencia se aceptaría una imagen de staging.
 - `.github/workflows/hotfix.yml` (`Imagen del hotfix`), en los PR a `main` desde una rama
   `hotfix/*` de este repo y por `workflow_dispatch`. No es un check obligatorio. Cuándo se usa,
   en [`CLAUDE.md`](../CLAUDE.md), "Hotfix". Tres trabajos, separados por permisos:
