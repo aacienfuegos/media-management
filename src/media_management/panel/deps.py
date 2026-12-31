@@ -9,6 +9,7 @@ import aiosqlite
 import jinja2
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, ValidationError
 
 from media_management.db import connect, parse_iso
 from media_management.roots import Root
@@ -160,6 +161,29 @@ async def require_csrf_header(request: Request, user: User) -> str:
 CsrfHeaderUser = Annotated[str, Depends(require_csrf_header)]
 
 
+JSON_MAX = 256 * 1024
+MAX_SIZE = 2**50
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    """El cuerpo contando bytes según llegan, sin fiarse de Content-Length:
+    `request.body()` lo acumularía entero antes de poder medirlo."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise HTTPException(413, f"el cuerpo pasa de {limit} bytes")
+    return bytes(body)
+
+
+async def json_body[M: BaseModel](request: Request, model: type[M]) -> M:
+    body = await read_body(request, JSON_MAX)
+    try:
+        return model.model_validate_json(body)
+    except ValidationError as e:
+        raise HTTPException(422, "cuerpo no válido") from e
+
+
 # El aviso tras una acción viaja como clave en la URL de la redirección, nunca como
 # texto: así la URL no puede inyectar mensajes en el panel.
 FLASH = {
@@ -182,7 +206,8 @@ FLASH = {
 def render(request: Request, user: str, template: str, status_code: int = 200, **ctx: Any) -> Response:
     ctx.setdefault("roots", roots_of(request))
     ctx.setdefault("flash", FLASH.get(request.query_params.get("hecho", "")))
+    settings = settings_of(request)
     return TEMPLATES.TemplateResponse(
         request, template,
-        {"user": user, "csrf": csrf_token(settings_of(request).csrf_key, user), **ctx},
+        {"user": user, "csrf": csrf_token(settings.csrf_key, user), "x9_check": settings.x9_check, **ctx},
         status_code=status_code)

@@ -22,7 +22,44 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Instalar uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # Copia idéntica del paso de pr.yml (allí, el porqué): aquí para antes de uv sync lo que
+      # llega a develop o main sin pasar por ese check, y build no publica imagen sin él.
+      - name: Fuentes del lockfile
+        run: |
+          python3 -I - <<'EOF'
+          import json, sys, tomllib
+          from urllib.parse import quote
+          from urllib.request import urlopen
+          lock = tomllib.load(open("uv.lock", "rb"))
+          pypi = "https://files.pythonhosted.org/packages/"
+          claves = {"url", "hash", "size", "upload-time"}
+          malos = []
+          for p in lock["package"]:
+              src = p.get("source", {})
+              if src in ({"editable": "."}, {"virtual": "."}):
+                  continue
+              publicados = None
+              if src != {"registry": "https://pypi.org/simple"}:
+                  malos.append(f'{p["name"]}: source {src}')
+              else:
+                  api = f'https://pypi.org/pypi/{quote(p["name"], safe="")}/{quote(p["version"], safe="")}/json'
+                  d = json.load(urlopen(api, timeout=30))
+                  publicados = {(u["url"], "sha256:" + u["digests"]["sha256"]) for u in d["urls"]}
+              for a in [p.get("sdist", {})] + p.get("wheels", []):
+                  if not a:
+                      continue
+                  if set(a) - claves:
+                      malos.append(f'{p["name"]}: claves de más {sorted(set(a) - claves)} en {a.get("url")}')
+                  if not a.get("url", "").startswith(pypi):
+                      malos.append(f'{p["name"]}: {a.get("url")}')
+                  elif publicados is not None and (a["url"], a.get("hash")) not in publicados:
+                      malos.append(f'{p["name"]} {p["version"]}: {a["url"]} no es de PyPI para esta versión o su hash no cuadra')
+          for m in malos:
+              print(m)
+          sys.exit(1 if malos else 0)
+          EOF
 
       - name: ffmpeg para los vídeos sintéticos de los tests
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
@@ -74,9 +111,105 @@ jobs:
         if: failure()
         run: ./demo.sh logs
 
+  # Si hotfix.yml ya construyó y probó una imagen de este mismo árbol, producción lleva esa. Sin
+  # checkout, y desde que la etiqueta se resuelve solo se usa el digest. Si algo no cuadra, build
+  # construye como siempre y el motivo queda en el resumen; si lo que falla es mover latest, el
+  # trabajo falla y no se construye nada encima.
+  promover:
+    name: Promover la imagen del hotfix
+    if: github.ref == 'refs/heads/main'
+    needs: [checks, demo]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    outputs:
+      digest: ${{ steps.promover.outputs.digest }}
+    env:
+      REPO_IMAGEN: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Login a ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Buscar la imagen probada de este árbol
+        id: buscar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          construir() {
+            echo "No se promueve ninguna imagen, se construye: $1." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          arbol_de() {
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$1" --jq .tree.sha
+          }
+
+          arbol=$(arbol_de "$GITHUB_SHA") || construir "la API no da el árbol de $GITHUB_SHA"
+          [[ "$arbol" =~ ^[0-9a-f]{40}$ ]] || construir "la API no da un árbol válido para $GITHUB_SHA"
+
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO_IMAGEN:hotfix-$arbol") ||
+            construir "no hay imagen hotfix-$arbol o el registro no responde (el error, en el log)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || construir "el registro no da un digest válido para hotfix-$arbol"
+
+          gh attestation verify "oci://$REPO_IMAGEN@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/hotfix.yml" \
+            --format json > /tmp/atestaciones.json ||
+            construir "$digest no tiene una atestación de hotfix.yml que verifique (el error, en el log)"
+          commits=$(jq -r '.[].verificationResult.signature.certificate.sourceRepositoryDigest' /tmp/atestaciones.json) ||
+            construir "no se puede leer la atestación de $digest"
+
+          for commit in $commits; do
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || continue
+            if otro=$(arbol_de "$commit") && [ "$otro" = "$arbol" ]; then
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+              echo "commit=$commit" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          construir "ninguna atestación de $digest es de un commit con el árbol $arbol, o la API no lo da"
+
+      - name: Instalar Trivy v0.71.0
+        if: steps.buscar.outputs.digest != ''
+        run: |
+          TRIVY_SHA256="30a3d22b23f88c233f1658f562fb477cae3b3e8b4761109d515b7698daf85814"
+          wget -q "https://github.com/aquasecurity/trivy/releases/download/v0.71.0/trivy_0.71.0_Linux-64bit.tar.gz" \
+            -O /tmp/trivy.tar.gz
+          echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy
+
+      - name: Trivy y promoción a latest
+        if: steps.buscar.outputs.digest != ''
+        id: promover
+        env:
+          DIGEST: ${{ steps.buscar.outputs.digest }}
+          COMMIT: ${{ steps.buscar.outputs.commit }}
+        run: |
+          if ! trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --vuln-type os,library "$REPO_IMAGEN@$DIGEST"; then
+            echo "No se promueve ninguna imagen, se construye: Trivy no da por buena $DIGEST." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Sin --prefer-index=false envuelve la imagen en un índice y el digest cambia.
+          docker buildx imagetools create --prefer-index=false --tag "$REPO_IMAGEN:latest" "$REPO_IMAGEN@$DIGEST"
+          final=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO_IMAGEN:latest")
+          if [ "$final" != "$DIGEST" ]; then
+            echo "::error::latest da $final y no el digest promovido, $DIGEST"
+            exit 1
+          fi
+          echo "Promovida a latest la imagen probada en $COMMIT: \`$REPO_IMAGEN@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  # !cancelled(): en develop promover se salta, y sin esto build se saltaría con él.
   build:
     name: Build, scan y push
-    needs: [checks, demo]
+    if: >-
+      !cancelled() && needs.checks.result == 'success' && needs.demo.result == 'success' &&
+      needs.promover.result != 'failure' && needs.promover.outputs.digest == ''
+    needs: [checks, demo, promover]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -146,11 +279,32 @@ jobs:
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Sin checkout: con id-token no corre nada del repo ni de la imagen.
-  atestar:
-    name: Atestar imagen de producción
+  # Lo que no viene de un hotfix ya probado se prueba aquí, por el digest que se ha publicado.
+  probar:
+    name: Probar la imagen construida
     if: github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Probar la imagen
+        uses: ./.github/actions/probar-imagen
+        with:
+          imagen: ghcr.io/${{ github.repository }}@${{ needs.build.outputs.digest }}
+
+  # Sin checkout: con id-token no corre nada del repo ni de la imagen. Solo atesta lo probado:
+  # lo que se promueve lo probó hotfix.yml, y lo que se construye, el trabajo de arriba.
+  atestar:
+    name: Atestar imagen de producción
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.promover.result == 'success' &&
+      (needs.promover.outputs.digest != '' || needs.probar.result == 'success')
+    needs: [promover, build, probar]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -168,6 +322,6 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ghcr.io/${{ github.repository }}
-          subject-digest: ${{ needs.build.outputs.digest }}
+          subject-digest: ${{ needs.promover.outputs.digest || needs.build.outputs.digest }}
           push-to-registry: true
           create-storage-record: false

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     upload_min_free_gb: int = 200
     upload_abandon_days: int = 7
 
+    # Apagada: no va a producción mientras no se decida si se arregla o la sustituye la app (CIE-2167).
+    x9_check: bool = False
+
     ticket_ttl_s: int = 4 * 3600
     link_default_days: int = 7
     link_max_days: int = 90

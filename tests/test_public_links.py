@@ -5,6 +5,7 @@ from urllib.parse import unquote
 import pytest
 from fastapi.testclient import TestClient
 
+from media_management import db
 from media_management.public.app import MainReader, create_app
 from media_management.security import verify_ticket
 from tests.conftest import NGINX, TICKET_KEY, Env
@@ -245,6 +246,53 @@ def test_public_cannot_write_main_db(env: Env, panel: TestClient) -> None:
             with pytest.raises(Exception, match="readonly"):
                 await conn.execute(stmt)
         await reader.close()
+    asyncio.run(go())
+
+
+def test_first_query_after_start_sees_a_revocation(env: Env, panel: TestClient) -> None:
+    ids = send_files(env, FILES)
+    token, link_id = create_link(panel, [ids["a.txt"]])
+    kept, _ = create_link(panel, [ids["b.txt"]])
+    with TestClient(create_app(env.settings), client=(NGINX, 1)) as c:
+        assert panel.post(f"/links/{link_id}/revoke", data={"csrf": CSRF}).status_code == 200
+        assert c.post("/api/share", json={"token": token}).status_code == 404
+        assert c.post("/api/share", json={"token": kept}).status_code == 200
+
+
+def test_public_does_not_block_the_wal_checkpoint(env: Env, panel: TestClient) -> None:
+    ids = send_files(env, FILES)
+    create_link(panel, [ids["a.txt"]])
+    wal = env.settings.main_db.with_name("main.db-wal")
+
+    async def write_and_checkpoint() -> tuple[int, int]:
+        async with db.connect(env.settings.main_db) as conn:
+            await db.set_state(conn, "relleno", "x" * 10**6)
+            await conn.commit()
+            assert wal.stat().st_size > 10**6
+            async with conn.execute("PRAGMA wal_checkpoint(TRUNCATE)") as cur:
+                row = await cur.fetchone()
+            assert row is not None
+            return row[0], wal.stat().st_size
+
+    with TestClient(create_app(env.settings), client=(NGINX, 1)):
+        assert asyncio.run(write_and_checkpoint()) == (0, 0)
+
+
+def test_oversized_wal_shrinks_when_reused(env: Env, panel: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    limit = 64 * 1024
+    monkeypatch.setattr(db, "WAL_SIZE_LIMIT", limit)
+    wal = env.settings.main_db.with_name("main.db-wal")
+
+    async def go() -> None:
+        async with db.connect(env.settings.main_db) as conn:
+            await db.set_state(conn, "relleno", "x" * 10**6)
+            await conn.commit()
+            async with conn.execute("PRAGMA wal_checkpoint(PASSIVE)") as cur:
+                await cur.fetchone()
+            assert wal.stat().st_size > 10**6
+            await db.set_state(conn, "relleno", "y")
+            await conn.commit()
+            assert wal.stat().st_size == limit
     asyncio.run(go())
 
 
