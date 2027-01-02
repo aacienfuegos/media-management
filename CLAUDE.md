@@ -2,7 +2,7 @@
 
 ## Hotfix
 
-Para lo que el `ciso` marca como urgente y no puede esperar a la release. Si `develop` es igual
+Para lo que Seguridad marca como urgente y no puede esperar a la release. Si `develop` es igual
 a `main`, no hace falta: el arreglo va a `develop` y se suelta como una release normal.
 
 **Rama.** `hotfix/<nombre>-<N>` desde `origin/main` (N, el issue de GitHub) y PR a `main`, en

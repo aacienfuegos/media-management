@@ -259,7 +259,7 @@ Cuatro workflows. Los tres primeros, con el mismo gate del lock como primer paso
 
   Sin secretos, sin `environment` y sin caché de Gradle, con acciones fijadas por SHA. La App de
   los agentes no puede empujar nada en `.github/workflows/`: el fichero lo sube Andrés, después de
-  que el `ciso` revise el mismo blob en una rama `parche/`.
+  que Seguridad revise el mismo blob en una rama `parche/`.
 
 El gate del lock (paso "Fuentes del lockfile") exige que cada paquete de `uv.lock` venga del
 índice de PyPI y que cada fichero (sdist y ruedas) sea uno de los que PyPI publica para el
